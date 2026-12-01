@@ -47,6 +47,7 @@ from ring.ipc import clear_tui_presence, read_focus_request, write_tui_presence
 from ring.labels import get_label, load_labels, set_label
 from ring.notify_queue import flush_if_due, format_remaining, peek_count, quiet_active, quiet_remaining
 from ring.registry import Session, Status, delete_session_state, hide_session, running_agent_pids
+from ring.terminal import show_terminal_column, terminal_labels
 from ring.watcher import WaitingAlertScheduler
 
 _ORDER = (Status.WAITING, Status.WORKING, Status.IDLE, Status.ENDED)
@@ -209,6 +210,7 @@ class RingApp(App[None]):
         self._sessions: list[Session] = []
         # 工具欄是否顯示（啟動時依首批 session 決定：全同一個 provider 就省掉）。
         self._show_tool: bool = True
+        self._show_terminal: bool = False
         # 通知點過來時指向的 session：那一列要持續醒目標記，直到它離開 WAITING（你回應了）或不在場。
         self._focused_sid: str | None = None
         cfg = get_config()
@@ -266,7 +268,10 @@ class RingApp(App[None]):
         cols = [_("狀態")]
         if self._show_tool:
             cols.append(_("工具"))
-        cols += [_("專案"), _("進度"), _("閒置"), _("去哪"), _("動作")]
+        cols += [_("專案"), _("進度"), _("閒置")]
+        if self._show_terminal:
+            cols.append(_("終端"))
+        cols += [_("去哪"), _("動作")]
         for label in cols:
             table.add_column(label)
 
@@ -469,8 +474,10 @@ class RingApp(App[None]):
         cursor = table.cursor_row
         # 動態更新工具欄：名單變了（混用 ↔ 全同一種），重建欄位；沒變就省掉欄位重建。
         new_show_tool = show_tool_column(self._sessions)
-        if new_show_tool != self._show_tool:
+        new_show_terminal = show_terminal_column(self._sessions)
+        if new_show_tool != self._show_tool or new_show_terminal != self._show_terminal:
             self._show_tool = new_show_tool
+            self._show_terminal = new_show_terminal
             table.clear(columns=True)  # columns=True 同時清欄位與資料列
             self._setup_columns()
         # 通知指向的 session 一旦離開 WAITING（你回應了）或不在場，就解除醒目標記。
@@ -482,6 +489,7 @@ class RingApp(App[None]):
         # 這裡只留 TUI 自己的 in-app 響鈴 / 訊息列與醒目標記，不重複發系統通知。
         self.sub_title = _header(len(self._sessions), pids) + self._quiet_badge()
         table.clear()
+        term_labels = terminal_labels(self._sessions) if self._show_terminal else {}
         for s in self._sessions:
             progress = f"{s.todo[0]}/{s.todo[1]}" if s.todo else "·"
             loc_cell = f"📍{_middle_truncate(s.location, _LOC_MAX)}"
@@ -489,7 +497,10 @@ class RingApp(App[None]):
             cells: list[object] = [self._status_cell(s)]
             if self._show_tool:
                 cells.append(provider_label(s.provider))
-            cells += [project_cell, progress, _rel(s.idle_for), loc_cell, s.last_action]
+            cells += [project_cell, progress, _rel(s.idle_for)]
+            if self._show_terminal:
+                cells.append(Text(term_labels[s.session_id]))  # Text：標籤來自使用者環境，不可當 markup 解析
+            cells += [loc_cell, s.last_action]
             table.add_row(*cells)
         if self._sessions:
             table.move_cursor(row=min(cursor, len(self._sessions) - 1))

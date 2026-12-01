@@ -57,6 +57,9 @@ msgstr "idle"
 msgid "去哪"
 msgstr "go to"
 
+msgid "終端"
+msgstr "terminal"
+
 msgid "動作"
 msgstr "action"
 

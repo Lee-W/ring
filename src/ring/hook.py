@@ -54,6 +54,7 @@ from ring.registry import (
     unhide_session,
 )
 from ring.stats import log_transition
+from ring.terminal import detect_terminal_info
 from ring.transcript import _extract_todo, _latest_action, _tail_records
 from ring.waiting import (
     FOREGROUND_OWNER,
@@ -475,6 +476,22 @@ def _update_session_state(
         tty = event.tty or _controlling_tty() or (_pid_tty(agent_pid) if agent_pid is not None else "") or previous_tty
     if tty:
         payload["tty"] = tty
+
+    # terminal 種類／視窗識別：同 tmux_pane，subagent 事件與取不到時沿用前值。
+    previous_terminal = str(prev_row.get("terminal", "")) if same_binding else ""
+    previous_terminal_id = str(prev_row.get("terminal_id", "")) if same_binding else ""
+    if is_subagent_event:
+        terminal, terminal_id = previous_terminal, previous_terminal_id
+    else:
+        terminal, terminal_id = detect_terminal_info()
+        if not terminal:
+            terminal, terminal_id = previous_terminal, previous_terminal_id
+        elif not terminal_id and terminal == previous_terminal:
+            terminal_id = previous_terminal_id  # 同一種 terminal 這次沒拿到 id：沿用前值
+    if terminal:
+        payload["terminal"] = terminal
+        if terminal_id:
+            payload["terminal_id"] = terminal_id
 
     # waiting 通知冷卻（防翻轉轟炸）：hook 是短命 process，冷卻狀態持久化在 registry row
     # 的 waiting_notified_at（上次 waiting 通知的 epoch 時間戳）。離開 WAITING 也要把時間戳

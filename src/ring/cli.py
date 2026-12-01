@@ -40,6 +40,7 @@ from ring.notify_queue import flush_if_due
 from ring.plugins import load_plugins
 from ring.registry import Session, Status, running_agent_pids
 from ring.sources import discover_sessions
+from ring.terminal import TERMINAL_LABEL_MAX, show_terminal_column, terminal_labels
 
 try:
     from rich.box import SIMPLE_HEAD
@@ -174,7 +175,9 @@ def _status_text(s: Session) -> str:
     return f"{s.status.marker} {status_label(s.status)}{suffix}"
 
 
-def _rich_renderable(sessions: list[Session], show_legend: bool, show_tool: bool = True) -> Group:
+def _rich_renderable(
+    sessions: list[Session], show_legend: bool, show_tool: bool = True, show_terminal: bool = False
+) -> Group:
     pids = running_agent_pids()
     blocks: list[Any] = [Text(_header(len(sessions), len(pids)), style="bold")]
     if show_legend:
@@ -190,11 +193,14 @@ def _rich_renderable(sessions: list[Session], show_legend: bool, show_tool: bool
     table.add_column(_("專案"), style=_COLORS["project"], no_wrap=True)
     table.add_column(_("進度"), justify="right", no_wrap=True)
     table.add_column(_("閒置"), justify="right", no_wrap=True)
+    if show_terminal:
+        table.add_column(_("終端"), no_wrap=True, max_width=TERMINAL_LABEL_MAX)
     table.add_column(_("去哪"), style=_COLORS["location"], no_wrap=True, min_width=16, max_width=_LOC_MAX)
     # action 可能很長：給 max_width 上限，否則 no_wrap 會吃掉整列寬度、把其他欄壓成 0。
     table.add_column(_("動作"), no_wrap=True, overflow="ellipsis", max_width=50)
 
     labels = load_labels()
+    term_labels = terminal_labels(sessions) if show_terminal else {}
     for s in sessions:
         status_cell = Text(_status_text(s), style=_STATUS_STYLE[s.status])
         progress = f"{s.todo[0]}/{s.todo[1]}" if s.todo else "·"
@@ -203,7 +209,10 @@ def _rich_renderable(sessions: list[Session], show_legend: bool, show_tool: bool
         cells: list[Any] = [status_cell]
         if show_tool:
             cells.append(provider_label(s.provider))
-        cells += [project_cell, progress, _rel(s.idle_for), loc_cell, s.last_action]
+        cells += [project_cell, progress, _rel(s.idle_for)]
+        if show_terminal:
+            cells.append(Text(term_labels[s.session_id]))  # Text：標籤來自使用者環境，不可當 markup 解析
+        cells += [loc_cell, s.last_action]
         table.add_row(*cells)
 
     blocks.append(table)
@@ -211,7 +220,9 @@ def _rich_renderable(sessions: list[Session], show_legend: bool, show_tool: bool
 
 
 # ----------------------------------------------------------------------------- plain fallback
-def _render_plain(sessions: list[Session], show_legend: bool, show_tool: bool = True) -> str:
+def _render_plain(
+    sessions: list[Session], show_legend: bool, show_tool: bool = True, show_terminal: bool = False
+) -> str:
     pids = running_agent_pids()
     lines = [_header(len(sessions), len(pids))]
     if show_legend:
@@ -222,6 +233,7 @@ def _render_plain(sessions: list[Session], show_legend: bool, show_tool: bool = 
         return "\n".join(lines)
 
     labels = load_labels()
+    term_labels = terminal_labels(sessions) if show_terminal else {}
     rows = [
         (
             s.status.marker,
@@ -232,6 +244,7 @@ def _render_plain(sessions: list[Session], show_legend: bool, show_tool: bool = 
             _rel(s.idle_for),
             _middle_truncate(s.location, _LOC_MAX),
             s.last_action[:48],
+            term_labels.get(s.session_id, ""),
         )
         for s in sessions
     ]
@@ -241,15 +254,20 @@ def _render_plain(sessions: list[Session], show_legend: bool, show_tool: bool = 
     w_prog = max(len(c_prog), *(len(r[4]) for r in rows))
     w_ago = max(len(c_idle), 3, *(len(r[5]) for r in rows))
     w_loc = max(len(c_loc), *(len(r[6]) for r in rows))
+    c_term = _("終端")
+    w_term = max(len(c_term), *(len(r[8]) for r in rows))
     tool_h = f"{c_tool:<{w_tool}}  " if show_tool else ""
-    header = f"     {tool_h}{c_proj:<{w_proj}}  {c_prog:>{w_prog}}  {c_idle:>{w_ago}}    {c_loc:<{w_loc}}  {c_act}"
+    term_h = f"{c_term:<{w_term}}  " if show_terminal else ""
+    header = (
+        f"     {tool_h}{c_proj:<{w_proj}}  {c_prog:>{w_prog}}  {c_idle:>{w_ago}}    {term_h}{c_loc:<{w_loc}}  {c_act}"
+    )
     lines += ["", header]
-    for marker, kind_icon, tool, project, prog, ago, loc, action in rows:
+    for marker, kind_icon, tool, project, prog, ago, loc, action, term in rows:
         tool_c = f"{tool:<{w_tool}}  " if show_tool else ""
+        term_c = f"{term:<{w_term}}  " if show_terminal else ""
         marker_c = f"{marker}{kind_icon}"
-        lines.append(
-            f"  {marker_c:<2} {tool_c}{project:<{w_proj}}  {prog:>{w_prog}}  {ago:>{w_ago}}  📍{loc:<{w_loc}}  {action}"
-        )
+        head = f"  {marker_c:<2} {tool_c}{project:<{w_proj}}  {prog:>{w_prog}}  {ago:>{w_ago}}"
+        lines.append(f"{head}  {term_c}📍{loc:<{w_loc}}  {action}")
     return "\n".join(lines)
 
 
@@ -280,6 +298,8 @@ def render_json(sessions: list[Session]) -> str:
                 "location": s.location,
                 "tmux_target": s.tmux_target,
                 "tty": s.tty,
+                "terminal": s.terminal,
+                "terminal_id": s.terminal_id,
                 "idle_seconds": round(s.idle_for, 1),
                 "last_active": s.last_active,
                 "last_action": s.last_action,
@@ -314,10 +334,11 @@ def render_oneline(sessions: list[Session]) -> str:
 # ----------------------------------------------------------------------------- entry
 def print_snapshot(sessions: list[Session], show_legend: bool) -> None:
     show_tool = show_tool_column(sessions)
+    show_terminal = show_terminal_column(sessions)
     if HAVE_RICH:
-        Console().print(_rich_renderable(sessions, show_legend, show_tool))
+        Console().print(_rich_renderable(sessions, show_legend, show_tool, show_terminal))
     else:
-        print(_render_plain(sessions, show_legend, show_tool))
+        print(_render_plain(sessions, show_legend, show_tool, show_terminal))
 
 
 def _format_config_value(value: object) -> str:
@@ -433,7 +454,7 @@ def watch(interval: float, count: int, show_all: bool, show_legend: bool) -> int
                 sys.stdout.write("\033[2J\033[H")
                 sessions = board(show_all)
                 _watch_flush_if_due(sessions)
-                print(_render_plain(sessions, show_legend, show_tool_column(sessions)))
+                print(_render_plain(sessions, show_legend, show_tool_column(sessions), show_terminal_column(sessions)))
                 print(f"\n{footer_text}")
                 sys.stdout.flush()
                 frames += 1
@@ -449,7 +470,9 @@ def watch(interval: float, count: int, show_all: bool, show_legend: bool) -> int
             while True:
                 sessions = board(show_all)
                 _watch_flush_if_due(sessions)
-                body = _rich_renderable(sessions, show_legend, show_tool_column(sessions))
+                body = _rich_renderable(
+                    sessions, show_legend, show_tool_column(sessions), show_terminal_column(sessions)
+                )
                 live.update(Group(body, Text(f"\n{footer_text}", style=_MUTED)), refresh=True)
                 frames += 1
                 if count and frames >= count:
