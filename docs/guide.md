@@ -44,6 +44,18 @@ ring --format json | jq '.counts.waiting'
 不要用 `last_active` 或 `heartbeat_at` 當作等待版本，背景活動也會更新它們。
 只移除請求不算新等待，計數仍以 session 為單位。
 
+### 「終端」欄
+
+同時開著多種 terminal（kitty、iTerm2、Terminal.app、Ghostty、WezTerm、VS Code、tmux…），或同一種 terminal 的多個視窗時，
+看板會多一欄「終端」，標出每個 session 在哪。在 tmux 裡一律顯示 `tmux`（確切座標看「去哪」欄）。
+同種 terminal 分得出多個視窗／分頁時會加短後綴（例如 `kitty:3`、`iTerm2:w0t1p0`；沒有視窗 id 的 terminal 改用 tty 短名，如 `Ghostty:ttys003`）。
+
+- 標籤最多 16 字元；名稱過長時只縮名稱、保留後綴，後綴太長或互相撞名時改用編號（`:1`、`:2`…，依 id／tty 排序編號）。
+- 只有在場 session 的標籤出現兩種以上不同值時才顯示；全都在同一個 terminal 時與以往相同。
+- 資料由 hook 在事件當下從環境變數記下，所以**沒裝 hook**、只靠掃描發現的 session 這欄是空的（顯示 `—`）。
+- JSON 每筆都有 `terminal`、`terminal_id`（沒有時為空字串）。
+- 視窗 id 目前只認 kitty（`KITTY_WINDOW_ID`、`KITTY_PID`）與 iTerm2（`ITERM_SESSION_ID`）；其他 terminal 只認得種類。
+
 ### Shell 補全（`ring completion`）
 
 ```sh

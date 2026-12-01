@@ -195,6 +195,9 @@ def _merge_duplicate_session(current: Session, candidate: Session) -> Session:
             )
         if not candidate.tty:
             candidate.tty = current.tty
+        if not candidate.terminal:
+            candidate.terminal = current.terminal
+            candidate.terminal_id = current.terminal_id
         if not candidate.tmux_target:
             candidate.tmux_target = current.tmux_target
         return candidate

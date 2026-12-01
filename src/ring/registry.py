@@ -374,6 +374,8 @@ class Session:
     tmux_target: str | None = None  # e.g. "main:1.0"
     tmux_pane: str | None = None  # stable tmux pane id from hook, e.g. "%12"
     tty: str | None = None  # e.g. "/dev/ttys003"，給非-tmux 終端（iTerm2 等）聚焦用
+    terminal: str = ""  # hook 當下認出的 terminal 種類（見 ring.terminal）；沒裝 hook 的 row 為空
+    terminal_id: str = ""  # 同種 terminal 內可分辨視窗／分頁的識別碼；沒有就空
     hook_pid: int | None = None
     agent_pid: int | None = None  # provider CLI 的長命 process；精準排除同 cwd 的舊 hook row
     heartbeat_at: float = 0.0
@@ -1181,6 +1183,8 @@ def _hook_sessions(
                 source="hook",
                 tmux_pane=str(data.get("tmux_pane", "")) or None,
                 tty=str(data.get("tty", "")) or None,
+                terminal=str(data.get("terminal", "") or ""),
+                terminal_id=str(data.get("terminal_id", "") or ""),
                 hook_pid=int(data["hook_pid"]) if str(data.get("hook_pid", "")).isdigit() else None,
                 agent_pid=int(data["agent_pid"]) if str(data.get("agent_pid", "")).isdigit() else None,
                 heartbeat_at=float(data.get("heartbeat_at", data.get("last_active", 0.0))),
