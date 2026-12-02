@@ -2685,3 +2685,34 @@ def test_subagent_stop_legacy_row_without_owner_restores_idle(hook_registry: Pat
     path.write_text(json.dumps(row))
     _subagent_stop("x")
     assert _read_row(hook_registry)["status"] == "idle"
+
+
+def _run_codex_stop_with_previous_pid(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, args_of_previous: str | None
+) -> dict[str, Any]:
+    monkeypatch.setattr(hook, "RING_REGISTRY", tmp_path)
+    row = {"session_id": "codex:t1", "provider": "codex", "status": "working", "agent_pid": 44108}
+    (tmp_path / "codex:t1.json").write_text(json.dumps(row))
+    monkeypatch.setattr(hook, "_confirm_previous_pid", lambda _pid, _names: False)
+    monkeypatch.setattr(hook, "_session_pid", lambda _names: None)  # 新查詢找不到 CLI
+    monkeypatch.setattr(hook, "_pid_tty", lambda _pid: "")
+    monkeypatch.setattr("ring.registry.ps_args", lambda _pid: args_of_previous)
+    _feed(monkeypatch, {"session_id": "t1", "event": "Stop", "cwd": "/repo"})
+    assert hook.run_hook(provider="codex") == 0
+    return json.loads((tmp_path / "codex:t1.json").read_text())  # type: ignore[no-any-return]
+
+
+def test_codex_hook_clears_previous_pid_bound_to_app_server(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """舊記錄綁在 app-server 常駐程式、新查詢又找不到 CLI：清成未綁定，不再沿用 daemon pid。"""
+    data = _run_codex_stop_with_previous_pid(monkeypatch, tmp_path, _APP_SERVER_ARGS)
+
+    assert "agent_pid" not in data
+
+
+def test_codex_hook_keeps_previous_pid_when_ps_args_unavailable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """ps 查不到 args 時無法確定是內部 process，保守沿用舊值。"""
+    data = _run_codex_stop_with_previous_pid(monkeypatch, tmp_path, None)
+
+    assert data["agent_pid"] == 44108
