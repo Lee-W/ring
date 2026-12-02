@@ -10,7 +10,7 @@ TUI 開浮層讓你選 → ``send_permission_reply()`` 送出前再抓一次確�
 Backspace 清掉。
 
 ``send_permission_reply()`` 的流程本體只有一份，實際怎麼抓畫面／怎麼送鍵由
-``PermissionBackend``（tmux / iTerm2 / kitty）決定——照 ``focus/base.py`` 的 Protocol 形狀走。
+``PermissionBackend``（tmux / iTerm2 / kitty / Rex）決定。
 tmux 互動集中在這裡（照 ``focus/tmux.py`` 的形狀走 subprocess），iTerm2 互動走
 ``ring.osascript``（照 ``focus/applescript.py`` 的形狀），kitty 互動走 ``kitty @``
 remote control（定位邏輯與 ``focus/kitty.py`` 的 focuser 共用 ``resolve_window()``）。
@@ -19,6 +19,7 @@ remote control（定位邏輯與 ``focus/kitty.py`` 的 focuser 共用 ``resolve
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -29,6 +30,7 @@ from enum import Enum
 from typing import Protocol
 
 from ring.focus.kitty import resolve_window as kitty_resolve_window
+from ring.focus.rex import RexBlock, resolve_block
 from ring.osascript import osascript
 from ring.registry import Session
 
@@ -68,7 +70,7 @@ class ReplyOutcome(Enum):
     OK = "ok"  # 送出後對話框消失（或換成下一個請求）→ 成功
     NO_DIALOG = "no_dialog"  # 送出前的確認抓不到對話框 → 沒送
     CHANGED = "changed"  # 送出前的確認發現對話框變了 → 沒送
-    SEND_FAILED = "send_failed"  # tmux send-keys 失敗
+    SEND_FAILED = "send_failed"  # 終端送鍵失敗
     STILL_PRESENT = "still_present"  # 送了，但同一個對話框還在 → 請跳過去確認
     MISFIRE = "misfire"  # 送了，數字落進聊天輸入框；已補 Backspace 清掉
     UNVERIFIED = "unverified"  # 送了，但驗證用的 capture 失敗 → 請跳過去確認
@@ -378,22 +380,88 @@ class KittyBackend:
         return kitty_send_backspace(self.socket_path, self.window_id)
 
 
-def select_backend(session: Session) -> PermissionBackend | None:
-    """依 session 現有座標選 backend：tmux 座標優先，其次確認 tty 是否屬於某個 kitty window，
-    最後才是 macOS 上的 iTerm2。
+_REX_CURSOR_RE = re.compile(r"\x1b\[[0-9]+;[0-9]+H\Z")
+_REX_RIGHT_RE = re.compile(r"\x1b\[([0-9]{1,4})C")
+_REX_STYLE_RE = re.compile(r"\x1b\[[0-9:;]*m")
+# 新的一個畫面通常遠小於此。長捲動紀錄只讀結果尾端，保留畫面列和最後的游標位置。
+_REX_VIEWPORT_TAIL_BYTES = 128 * 1024
 
-    都沒有 → ``None``，呼叫端走既有的 toast（不送鍵）路徑。kitty 這關會跑子行程
-    （每次按 ``p`` 一次，不在刷新迴圈裡），且不限平台——Linux 上的 kitty 也吃同一套協定。
-    """
+
+def _rex_visible_screen(content: str, rows: int) -> str | None:
+    """VT 格式在最後的游標位置前保留可見畫面的空白列。"""
+    cursor = _REX_CURSOR_RE.search(content)
+    if cursor is None:
+        return None
+    rendered = content[: cursor.start()]
+    if not rendered.endswith("\r\n"):
+        return None
+    lines = rendered.removesuffix("\r\n").split("\r\n")
+    if len(lines) < rows:
+        return None
+    visible = "\n".join(lines[-rows:])
+    visible = _REX_STYLE_RE.sub("", visible)
+    visible = _REX_RIGHT_RE.sub(lambda match: " " * int(match[1]), visible)
+    return visible if "\x1b" not in visible and "\r" not in visible else None
+
+
+@dataclass(frozen=True)
+class RexBackend:
+    target: RexBlock
+    name: str = "Rex"
+
+    def _capture_vt(self) -> str | None:
+        args = json.dumps({"format": "vt", "extra_cursor": True, "max_bytes": _REX_VIEWPORT_TAIL_BYTES})
+        reply = self.target.read("format", args)
+        if "id" not in reply:
+            content = reply.get("content")
+            return content if isinstance(content, str) else None
+        blob_id, total = reply.get("id"), reply.get("total")
+        if type(blob_id) is not int or blob_id <= 0 or type(total) is not int or total <= 0:
+            return None
+        offset = max(0, total - _REX_VIEWPORT_TAIL_BYTES)
+        # Rex 用 JSON 編碼後的大小決定是否截斷，尾端的終端控制碼也會佔用額度。
+        args = json.dumps({"id": blob_id, "offset": offset, "max_bytes": 960 * 1024})
+        tail = self.target.read("blob_read", args)
+        data = tail.get("data")
+        if tail.get("eof") is not True or not isinstance(data, str):
+            return None
+        return data.partition("\r\n")[2] if offset else data
+
+    def capture(self) -> str | None:
+        size = self.target.read("size")
+        rows = size.get("rows")
+        if type(rows) is not int or rows < 1:
+            return None
+        content = self._capture_vt()
+        if content is None:
+            return None
+        if self.target.read("size").get("rows") != rows:
+            return None
+        return _rex_visible_screen(content, rows)
+
+    def send_digit(self, digit: str) -> bool:
+        return self.target.run("send", "--", digit) is not None
+
+    def send_backspace(self) -> bool:
+        return self.target.run("send-key", "backspace") is not None
+
+
+def select_backend(session: Session) -> PermissionBackend | None:
+    """優先用 tmux 座標，再依 tty 查詢 kitty 或 Rex，最後嘗試 iTerm2。"""
     target = session.tmux_pane or session.tmux_target
     if target:
         return TmuxBackend(target)
-    if session.tty:
+    if not session.tty:
+        return None
+    if session.terminal != "rex":
         resolved = kitty_resolve_window(session.tty)
         if resolved is not None:
             socket_path, window_id = resolved
             return KittyBackend(socket_path, window_id)
-    if session.tty and sys.platform == "darwin":
+    rex_block = resolve_block(session.tty)
+    if rex_block is not None:
+        return RexBackend(rex_block)
+    if sys.platform == "darwin" and session.terminal != "rex":
         return ITermBackend(session.tty)
     return None
 

@@ -737,8 +737,20 @@ msgstr "Reply to the permission request from {project}"
 msgid "Enter 或數字鍵送出、Esc 取消"
 msgstr "Enter or a digit key sends, Esc cancels"
 
-msgid "{project}：抓不到這個 session 的畫面（不在 tmux，也不是可控的 iTerm2／kitty 視窗），無法就地回覆"
-msgstr "{project}: cannot read this session's screen (not in tmux, and not a controllable iTerm2/kitty window) — cannot reply in place"
+msgid "{project}：找不到可控制的終端分頁，無法就地回覆"
+msgstr "{project}: cannot find a terminal pane to reply in place"
+
+msgid "Rex 找不到這個窗格所在的分頁"
+msgstr "Rex could not find the tab that contains this pane"
+
+msgid "Rex 找不到已連線的本機應用程式"
+msgstr "Rex could not find a connected local app"
+
+msgid "請在 Rex 的 Settings → General → Client Info 開啟 Remote Control"
+msgstr "Enable Remote Control in Rex under Settings → General → Client Info"
+
+msgid "Rex 應用程式無法切換分頁"
+msgstr "The Rex app could not switch tabs"
 
 msgid "{project}：讀不到 {backend} 畫面"
 msgstr "{project}: cannot read the {backend} screen"
@@ -758,8 +770,8 @@ msgstr "{project}: the permission dialog is gone; no key was sent"
 msgid "{project}：對話框內容已變化，未送出；請再按一次 p"
 msgstr "{project}: the dialog changed; nothing sent — press p again"
 
-msgid "{project}：tmux send-keys 失敗，沒能回覆"
-msgstr "{project}: tmux send-keys failed; could not reply"
+msgid "{project}：{backend} 送鍵失敗，沒能回覆"
+msgstr "{project}: {backend} failed to send the reply"
 
 msgid "{project}：已送出但對話框還在，請跳過去確認"
 msgstr "{project}: key sent but the dialog is still there — jump over to check"

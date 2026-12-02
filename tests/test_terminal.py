@@ -32,6 +32,8 @@ from ring.terminal import TERMINAL_LABEL_MAX, detect_terminal_info, show_termina
         ({"TERM_PROGRAM": "ghostty"}, ("ghostty", "")),
         ({"TERM_PROGRAM": "WezTerm"}, ("wezterm", "")),
         ({"TERM_PROGRAM": "vscode"}, ("vscode", "")),
+        ({"REX_BLOCK": "block:xyz"}, ("rex", "")),
+        ({"TERM_PROGRAM": "rex"}, ("rex", "")),
         ({"TERM_PROGRAM": "SomeTerm"}, ("SomeTerm", "")),
         # tmux 內：外層變數不可靠，一律 tmux、不帶 id
         ({"TMUX": "/tmp/tmux-1/default,1,0", "KITTY_WINDOW_ID": "3", "TERM_PROGRAM": "vscode"}, ("tmux", "")),

@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-01 22:56+0900\n"
+"POT-Creation-Date: 2026-12-02 15:49+0900\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -60,12 +60,12 @@ msgstr ""
 msgid "（場館目前沒人上台）"
 msgstr ""
 
-#: src/ring/cli.py:190 src/ring/cli.py:367 src/ring/commands/doctor.py:29
-#: src/ring/commands/doctor.py:36 src/ring/commands/doctor.py:42
-#: src/ring/commands/doctor.py:45 src/ring/commands/doctor.py:48
-#: src/ring/commands/doctor.py:50 src/ring/commands/doctor.py:70
-#: src/ring/commands/doctor.py:112 src/ring/commands/doctor.py:114
-#: src/ring/commands/doctor.py:116 src/ring/commands/doctor.py:196
+#: src/ring/cli.py:190 src/ring/cli.py:367 src/ring/commands/doctor.py:30
+#: src/ring/commands/doctor.py:37 src/ring/commands/doctor.py:43
+#: src/ring/commands/doctor.py:46 src/ring/commands/doctor.py:49
+#: src/ring/commands/doctor.py:51 src/ring/commands/doctor.py:71
+#: src/ring/commands/doctor.py:113 src/ring/commands/doctor.py:115
+#: src/ring/commands/doctor.py:117 src/ring/commands/doctor.py:199
 #: src/ring/tui.py:268
 msgid "狀態"
 msgstr ""
@@ -107,15 +107,15 @@ msgstr ""
 msgid "RiNG 設定檔"
 msgstr ""
 
-#: src/ring/cli.py:366 src/ring/commands/doctor.py:195
+#: src/ring/cli.py:366 src/ring/commands/doctor.py:198
 msgid "路徑"
 msgstr ""
 
-#: src/ring/cli.py:367 src/ring/commands/doctor.py:196
+#: src/ring/cli.py:367 src/ring/commands/doctor.py:199
 msgid "已存在"
 msgstr ""
 
-#: src/ring/cli.py:367 src/ring/commands/doctor.py:196
+#: src/ring/cli.py:367 src/ring/commands/doctor.py:199
 msgid "不存在（全部用內建預設）"
 msgstr ""
 
@@ -337,47 +337,47 @@ msgstr ""
 msgid "重開 Codex session、並在它詢問時「信任」這個 hook，🔴 等你狀態才會精準起來（Codex 不會執行未信任的 hook）。"
 msgstr ""
 
-#: src/ring/hook.py:821
+#: src/ring/hook.py:823
 #, python-brace-format
 msgid "⚠️ 偵測到其他工具也掛在 {events}：{cmds}"
 msgstr ""
 
-#: src/ring/hook.py:822
+#: src/ring/hook.py:824
 msgid "它們會跟 RiNG 的通知重複觸發；要完全改用 RiNG，建議移除它們。"
 msgstr ""
 
-#: src/ring/hook.py:866
+#: src/ring/hook.py:868
 #, python-brace-format
 msgid "⚠️ 無法備份 {path}（{error}），為避免弄壞設定檔，未寫入。"
 msgstr ""
 
-#: src/ring/hook.py:880 src/ring/hook.py:883 src/ring/hook.py:960
-#: src/ring/hook.py:963
+#: src/ring/hook.py:882 src/ring/hook.py:885 src/ring/hook.py:962
+#: src/ring/hook.py:965
 #, python-brace-format
 msgid "⚠️ {path} 不是合法 JSON，先處理它再來。"
 msgstr ""
 
-#: src/ring/hook.py:921
+#: src/ring/hook.py:923
 #, python-brace-format
 msgid "✅ RiNG hooks 已經裝過了，沒有變更。（{path}）"
 msgstr ""
 
-#: src/ring/hook.py:935
+#: src/ring/hook.py:937
 #, python-brace-format
 msgid "✅ 已註冊 RiNG hooks（{events}）到 {path}"
 msgstr ""
 
-#: src/ring/hook.py:954
+#: src/ring/hook.py:956
 #, python-brace-format
 msgid "ℹ️ {path} 不存在，沒有可移除的 hook。"
 msgstr ""
 
-#: src/ring/hook.py:984
+#: src/ring/hook.py:986
 #, python-brace-format
 msgid "ℹ️ 沒有找到 RiNG hook 條目，無需移除。（{path}）"
 msgstr ""
 
-#: src/ring/hook.py:990
+#: src/ring/hook.py:992
 #, python-brace-format
 msgid "✅ 已移除 RiNG hooks（{events}）從 {path}"
 msgstr ""
@@ -503,7 +503,7 @@ msgid "  ⚠ hook 可能失效：來源檔有更新但沒有 heartbeat"
 msgstr ""
 
 #: src/ring/tui.py:571 src/ring/tui.py:595 src/ring/tui.py:638
-#: src/ring/tui.py:764
+#: src/ring/tui.py:765
 msgid "（沒有選到 session）"
 msgstr ""
 
@@ -523,80 +523,80 @@ msgstr ""
 
 #: src/ring/tui.py:662
 #, python-brace-format
-msgid "{project}：抓不到這個 session 的畫面（不在 tmux，也不是可控的 iTerm2／kitty 視窗），無法就地回覆"
+msgid "{project}：找不到可控制的終端分頁，無法就地回覆"
 msgstr ""
 
-#: src/ring/tui.py:669
+#: src/ring/tui.py:668
 #, python-brace-format
 msgid "{project}：讀不到 {backend} 畫面"
 msgstr ""
 
-#: src/ring/tui.py:673
+#: src/ring/tui.py:672
 #, python-brace-format
 msgid "{project}：畫面上沒有可辨識的權限對話框，未送出任何按鍵"
 msgstr ""
 
-#: src/ring/tui.py:684
+#: src/ring/tui.py:683
 #, python-brace-format
 msgid "{project}：選項 {number} 是兩位數編號，RiNG 不代按（送出的第一個數字會先選中別的選項）；請按 Enter 跳過去自己回"
 msgstr ""
 
-#: src/ring/tui.py:694
+#: src/ring/tui.py:693
 #, python-brace-format
 msgid "… {project}：正在回覆權限"
 msgstr ""
 
-#: src/ring/tui.py:746
+#: src/ring/tui.py:745
 #, python-brace-format
 msgid "→ {project}：已回覆權限（{option}）"
 msgstr ""
 
-#: src/ring/tui.py:750
+#: src/ring/tui.py:749
 #, python-brace-format
 msgid "{project}：權限對話框已不在，未送出任何按鍵"
 msgstr ""
 
-#: src/ring/tui.py:751
+#: src/ring/tui.py:750
 #, python-brace-format
 msgid "{project}：對話框內容已變化，未送出；請再按一次 p"
 msgstr ""
 
 #: src/ring/tui.py:752
 #, python-brace-format
-msgid "{project}：tmux send-keys 失敗，沒能回覆"
+msgid "{project}：{backend} 送鍵失敗，沒能回覆"
 msgstr ""
 
-#: src/ring/tui.py:753
+#: src/ring/tui.py:754
 #, python-brace-format
 msgid "{project}：已送出但對話框還在，請跳過去確認"
 msgstr ""
 
-#: src/ring/tui.py:755
+#: src/ring/tui.py:756
 #, python-brace-format
 msgid "{project}：對話框已不在，數字落進輸入框，已補 Backspace 清掉"
 msgstr ""
 
-#: src/ring/tui.py:757
+#: src/ring/tui.py:758
 #, python-brace-format
 msgid "{project}：已送出但拿不到畫面驗證，請跳過去確認"
 msgstr ""
 
-#: src/ring/tui.py:772
+#: src/ring/tui.py:773
 #, python-brace-format
 msgid "再按一次 d 隱藏 {project}（有新活動會自動重新出現）"
 msgstr ""
 
-#: src/ring/tui.py:777
+#: src/ring/tui.py:778
 #, python-brace-format
 msgid "{project} 是仍在執行的 process，無法隱藏；請跳過去結束它"
 msgstr ""
 
-#: src/ring/tui.py:785
+#: src/ring/tui.py:786
 #, python-brace-format
 msgid "已隱藏 {project}，並清掉 RiNG 狀態；有新活動會自動重新出現"
 msgstr ""
 
-#: src/ring/tui.py:787
+#: src/ring/tui.py:788
 #, python-brace-format
 msgid "已隱藏 {project}（沒有 RiNG registry 可清；有新活動會自動重新出現）"
 msgstr ""
@@ -661,230 +661,231 @@ msgstr ""
 msgid "無效的 --since：{value}"
 msgstr ""
 
-#: src/ring/commands/doctor.py:29 src/ring/commands/doctor.py:82
-#: src/ring/commands/doctor.py:89 src/ring/commands/doctor.py:116
-#: src/ring/commands/doctor.py:190
+#: src/ring/commands/doctor.py:30 src/ring/commands/doctor.py:83
+#: src/ring/commands/doctor.py:90 src/ring/commands/doctor.py:117
+#: src/ring/commands/doctor.py:193
 msgid "偵測失敗"
 msgstr ""
 
-#: src/ring/commands/doctor.py:34
+#: src/ring/commands/doctor.py:35
 msgid "Claude 設定檔"
 msgstr ""
 
-#: src/ring/commands/doctor.py:36
+#: src/ring/commands/doctor.py:37
 msgid "settings 檔不存在 → 吃 Claude Code 內建預設"
 msgstr ""
 
-#: src/ring/commands/doctor.py:37
+#: src/ring/commands/doctor.py:38
 #, python-brace-format
 msgid "未設定（＝{channel}）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:39
+#: src/ring/commands/doctor.py:40
 msgid "目前終端"
 msgstr ""
 
-#: src/ring/commands/doctor.py:39
+#: src/ring/commands/doctor.py:40
 msgid "認不出（tmux／ssh 裡可能測不到，僅供參考）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:42
+#: src/ring/commands/doctor.py:43
 msgid "已關閉——只有 RiNG 會通知你"
 msgstr ""
 
-#: src/ring/commands/doctor.py:45
+#: src/ring/commands/doctor.py:46
 msgid "只響鈴、不跳通知框；RiNG 的通知不受影響"
 msgstr ""
 
-#: src/ring/commands/doctor.py:48
+#: src/ring/commands/doctor.py:49
 msgid "Claude Code 也會自己跳通知——權限提示會跟 RiNG 重複"
 msgstr ""
 
-#: src/ring/commands/doctor.py:50
+#: src/ring/commands/doctor.py:51
 msgid "認不出這個通道會不會跳通知；沒明確關掉就有重複的可能"
 msgstr ""
 
-#: src/ring/commands/doctor.py:51
+#: src/ring/commands/doctor.py:52
 msgid "另外"
 msgstr ""
 
-#: src/ring/commands/doctor.py:51
+#: src/ring/commands/doctor.py:52
 msgid "它還會在 Stop 後約 60 秒發 idle_prompt（閒著、換你），這類 RiNG 刻意不發"
 msgstr ""
 
-#: src/ring/commands/doctor.py:52
+#: src/ring/commands/doctor.py:53
 msgid "只想留 RiNG"
 msgstr ""
 
-#: src/ring/commands/doctor.py:52
+#: src/ring/commands/doctor.py:53
 msgid "把 preferredNotifChannel 設成 notifications_disabled"
 msgstr ""
 
-#: src/ring/commands/doctor.py:59
+#: src/ring/commands/doctor.py:60
 msgid "用法：ring doctor"
 msgstr ""
 
-#: src/ring/commands/doctor.py:69
+#: src/ring/commands/doctor.py:70
 msgid "RiNG 環境診斷"
 msgstr ""
 
-#: src/ring/commands/doctor.py:70
+#: src/ring/commands/doctor.py:71
 msgid "唯讀檢查，不會改動任何設定"
 msgstr ""
 
-#: src/ring/commands/doctor.py:73
+#: src/ring/commands/doctor.py:74
 msgid "Session 來源"
 msgstr ""
 
-#: src/ring/commands/doctor.py:85
+#: src/ring/commands/doctor.py:86
 msgid "活著"
 msgstr ""
 
-#: src/ring/commands/doctor.py:86
+#: src/ring/commands/doctor.py:87
 #, python-brace-format
 msgid "偵測到 {n} 個 session"
 msgstr ""
 
-#: src/ring/commands/doctor.py:92
+#: src/ring/commands/doctor.py:93
 msgid "Hook 安裝"
 msgstr ""
 
-#: src/ring/commands/doctor.py:99
+#: src/ring/commands/doctor.py:100
 msgid "未使用 Codex（zero-config）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:101
+#: src/ring/commands/doctor.py:102
 msgid "已安裝"
 msgstr ""
 
-#: src/ring/commands/doctor.py:103
+#: src/ring/commands/doctor.py:104
 msgid "未安裝（執行 ring install-hooks）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:107
+#: src/ring/commands/doctor.py:108
 msgid "Hook 心跳偵測"
 msgstr ""
 
-#: src/ring/commands/doctor.py:112
+#: src/ring/commands/doctor.py:113
 msgid "可能失效"
 msgstr ""
 
-#: src/ring/commands/doctor.py:112
+#: src/ring/commands/doctor.py:113
 #, python-brace-format
 msgid "{n} 個 session"
 msgstr ""
 
-#: src/ring/commands/doctor.py:114
+#: src/ring/commands/doctor.py:115
 msgid "正常"
 msgstr ""
 
-#: src/ring/commands/doctor.py:119
+#: src/ring/commands/doctor.py:120
 msgid "通知後端"
 msgstr ""
 
-#: src/ring/commands/doctor.py:120
+#: src/ring/commands/doctor.py:121
 msgid "目前設定"
 msgstr ""
 
-#: src/ring/commands/doctor.py:124 src/ring/commands/doctor.py:152
-#: src/ring/commands/doctor.py:155 src/ring/commands/doctor.py:162
-#: src/ring/commands/doctor.py:169 src/ring/commands/doctor.py:176
+#: src/ring/commands/doctor.py:125 src/ring/commands/doctor.py:153
+#: src/ring/commands/doctor.py:156 src/ring/commands/doctor.py:163
+#: src/ring/commands/doctor.py:165 src/ring/commands/doctor.py:172
+#: src/ring/commands/doctor.py:179
 msgid "可用"
 msgstr ""
 
-#: src/ring/commands/doctor.py:124
+#: src/ring/commands/doctor.py:125 src/ring/commands/doctor.py:165
 msgid "不可用"
 msgstr ""
 
-#: src/ring/commands/doctor.py:128 src/ring/commands/doctor.py:138
+#: src/ring/commands/doctor.py:129 src/ring/commands/doctor.py:139
 msgid "auto 實際選中"
 msgstr ""
 
-#: src/ring/commands/doctor.py:130
+#: src/ring/commands/doctor.py:131
 msgid "macOS 提醒：若只聽到聲音但沒有通知框，請到系統設定的通知項目啟用 Banner/Alert。"
 msgstr ""
 
-#: src/ring/commands/doctor.py:133
+#: src/ring/commands/doctor.py:134
 msgid "backend=none"
 msgstr ""
 
-#: src/ring/commands/doctor.py:135
+#: src/ring/commands/doctor.py:136
 msgid "agent-hooks 已接手"
 msgstr ""
 
-#: src/ring/commands/doctor.py:137
+#: src/ring/commands/doctor.py:138
 msgid "全部不可用"
 msgstr ""
 
-#: src/ring/commands/doctor.py:138
+#: src/ring/commands/doctor.py:139
 msgid "不發通知"
 msgstr ""
 
-#: src/ring/commands/doctor.py:141
+#: src/ring/commands/doctor.py:142
 msgid "Claude Code 自帶通知"
 msgstr ""
 
-#: src/ring/commands/doctor.py:145
+#: src/ring/commands/doctor.py:146
 msgid "聚焦終端（focuser）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:152
+#: src/ring/commands/doctor.py:153
 msgid "不可用（nvim 不在 PATH）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:155
+#: src/ring/commands/doctor.py:156
 msgid "不可用（tmux 不在 PATH）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:158
+#: src/ring/commands/doctor.py:159
 msgid "不可用（kitty 不在 PATH）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:160
+#: src/ring/commands/doctor.py:161
 msgid ""
 "不可用（kitty remote control 沒開：kitty.conf 要設 allow_remote_control ＋ "
 "listen_on）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:165
+#: src/ring/commands/doctor.py:168
 msgid "不可用（非 Linux）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:167
+#: src/ring/commands/doctor.py:170
 msgid "不可用（wmctrl 不在 PATH）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:171
+#: src/ring/commands/doctor.py:174
 msgid "不可用（osascript 不在 PATH）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:176 src/ring/commands/doctor.py:178
+#: src/ring/commands/doctor.py:179 src/ring/commands/doctor.py:181
 msgid "不可用（app 沒在跑）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:182
+#: src/ring/commands/doctor.py:185
 msgid "維護"
 msgstr ""
 
-#: src/ring/commands/doctor.py:186 src/ring/commands/doctor.py:188
-#: src/ring/commands/doctor.py:190
+#: src/ring/commands/doctor.py:189 src/ring/commands/doctor.py:191
+#: src/ring/commands/doctor.py:193
 msgid "可清理"
 msgstr ""
 
-#: src/ring/commands/doctor.py:186
+#: src/ring/commands/doctor.py:189
 #, python-brace-format
 msgid "{n} 個 RiNG stale 狀態檔（執行 ring gc --dry-run 預覽）"
 msgstr ""
 
-#: src/ring/commands/doctor.py:188
+#: src/ring/commands/doctor.py:191
 msgid "沒有 RiNG stale 狀態檔"
 msgstr ""
 
-#: src/ring/commands/doctor.py:193
+#: src/ring/commands/doctor.py:196
 msgid "設定檔"
 msgstr ""
 
-#: src/ring/commands/doctor.py:197
+#: src/ring/commands/doctor.py:200
 msgid "完整生效值請看 `ring config`。"
 msgstr ""
 
@@ -1032,15 +1033,15 @@ msgstr ""
 msgid "⚠️ 其中 {n} 段還在 🔴 等你（計到現在為止）。"
 msgstr ""
 
-#: src/ring/focus/__init__.py:64
+#: src/ring/focus/__init__.py:66
 msgid "已離場的 session 無法跳轉"
 msgstr ""
 
-#: src/ring/focus/__init__.py:106
+#: src/ring/focus/__init__.py:108
 msgid "找不到這個終端分頁（可能已關閉；刷新後若仍在，跑 `ring doctor` 檢查 focuser 與 hook 狀態）"
 msgstr ""
 
-#: src/ring/focus/__init__.py:111
+#: src/ring/focus/__init__.py:113
 msgid ""
 "沒有 focuser 接得住（跑 `ring doctor` 看哪些 focuser 可用；裝 hook、或一個專案只開一個 session "
 "才測得到 tty）"
@@ -1049,6 +1050,22 @@ msgstr ""
 #: src/ring/focus/applescript.py:41
 #, python-brace-format
 msgid "{app} 找到分頁了，但視窗沒浮到前景（可能在別的 Space 或全螢幕）"
+msgstr ""
+
+#: src/ring/focus/rex.py:140 src/ring/focus/rex.py:143
+msgid "Rex 找不到這個窗格所在的分頁"
+msgstr ""
+
+#: src/ring/focus/rex.py:146
+msgid "Rex 找不到已連線的本機應用程式"
+msgstr ""
+
+#: src/ring/focus/rex.py:161
+msgid "請在 Rex 的 Settings → General → Client Info 開啟 Remote Control"
+msgstr ""
+
+#: src/ring/focus/rex.py:162
+msgid "Rex 應用程式無法切換分頁"
 msgstr ""
 
 #: src/ring/notify/__init__.py:166

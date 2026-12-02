@@ -19,6 +19,7 @@ iTerm2（PoC：同一版 claude，直接開在 iTerm2 分頁、沒有 tmux，用
 - ``iterm-misfire.txt``：對話框不在時誤送「2」、數字落進聊天輸入框的樣子
 """
 
+import json
 import shutil
 import subprocess
 import sys
@@ -28,11 +29,13 @@ import pytest
 
 import ring.permission as permission
 from ring.focus import kitty as focus_kitty
+from ring.focus.rex import RexBlock
 from ring.permission import (
     ITermBackend,
     KittyBackend,
     PermissionDialog,
     ReplyOutcome,
+    RexBackend,
     TmuxBackend,
     digit_in_input_line,
     parse_permission_dialog,
@@ -49,12 +52,10 @@ def _fixture(name: str) -> str:
 
 
 @pytest.fixture(autouse=True)
-def _no_kitty_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """預設「沒有 kitty」：本機常駐的真實 kitty socket 不該讓這個檔的測試依機器狀態飄。
-
-    kitty 專屬測試（見下方 kitty 區段）自己 override `permission.kitty_resolve_window`。
-    """
+def _isolate_terminal_resolvers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """用個別測試的 stub 取代本機 kitty 和 Rex。"""
     monkeypatch.setattr(permission, "kitty_resolve_window", lambda tty: None)
+    monkeypatch.setattr(permission, "resolve_block", lambda tty: None)
 
 
 def _wire_kitty(monkeypatch: pytest.MonkeyPatch, results: list[tuple[int, str]]) -> list[list[str]]:
@@ -527,6 +528,50 @@ def test_select_backend_falls_back_to_iterm_on_macos(monkeypatch: pytest.MonkeyP
     backend = select_backend(_session(tty="/dev/ttys007"))
     assert isinstance(backend, ITermBackend)
     assert backend.tty == "/dev/ttys007"
+
+
+@pytest.mark.parametrize("terminal", ["rex", ""])
+def test_select_backend_resolves_rex_by_tty(monkeypatch: pytest.MonkeyPatch, terminal: str) -> None:
+    target = RexBlock(("rex",), "session:work", "block:target")
+    monkeypatch.setattr(permission, "resolve_block", lambda tty: {"/dev/ttys015": target}[tty])
+    assert select_backend(_session(tty="/dev/ttys015", terminal=terminal)) == RexBackend(target)
+
+
+def test_select_backend_keeps_unresolved_rex_out_of_iterm(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert select_backend(_session(tty="/dev/ttys015", terminal="rex")) is None
+
+
+def test_rex_backend_ignores_dialog_in_scrollback() -> None:
+    scrollback = _fixture("dialog-bash.txt").splitlines()
+    viewport = ["", "\x1b[32mREADY\x1b[m", "", ""]
+    content = "\r\n".join([*scrollback, *viewport, "\x1b[3;1H"])
+
+    assert permission._rex_visible_screen(content, len(viewport)) == "\nREADY\n\n"
+
+
+def test_rex_backend_preserves_prompt_indentation() -> None:
+    content = (
+        "Do you want to proceed?\r\n\x1b[1C\x1b[32m❯ 1. Yes\x1b[m\r\n\x1b[3C2. No\r\n\x1b[1CEsc to cancel\r\n\x1b[4;1H"
+    )
+    screen = permission._rex_visible_screen(content, 4)
+    assert screen is not None
+    assert parse_permission_dialog(screen) == PermissionDialog(((1, "Yes"), (2, "No")), "Do you want to proceed?")
+
+
+def test_rex_backend_reads_viewport_from_long_capture(monkeypatch: pytest.MonkeyPatch) -> None:
+    def read(_target: RexBlock, method: str, *args: str) -> dict[str, object]:
+        if method == "size":
+            return {"rows": 2}
+        if method == "format":
+            return {"id": 3, "total": 135_000, "content": "scrollback"}
+        assert method == "blob_read"
+        assert json.loads(args[0]) == {"id": 3, "offset": 135_000 - 128 * 1024, "max_bytes": 960 * 1024}
+        return {"eof": True, "data": "partial scrollback\r\nLIVE\r\n\r\n\x1b[1;1H"}
+
+    monkeypatch.setattr(RexBlock, "read", read)
+    backend = RexBackend(RexBlock(("rex",), "session:work", "block:target"))
+    assert backend.capture() == "LIVE\n"
 
 
 def test_select_backend_none_when_no_coordinates_at_all(monkeypatch: pytest.MonkeyPatch) -> None:

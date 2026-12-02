@@ -13,6 +13,7 @@
 - iTerm2：``ITERM_SESSION_ID``（iTerm2 執行檔內可見此字串；格式未以官方文件確認，
   所以只當不透明字串用，不解析）。
 - tmux：``TMUX`` / ``TMUX_PANE``。
+- Rex：``REX_BLOCK`` 或 ``TERM_PROGRAM=rex``。
 - 其餘（Terminal.app、Ghostty、WezTerm、VS Code）只用 ``TERM_PROGRAM``（沿用
   ``agent_notify.detect_terminal`` 既有的對照）；它們的視窗識別變數沒有一手實據，
   不使用——同種多視窗時改靠 tty 區分。
@@ -46,6 +47,7 @@ _DISPLAY = {
     "ghostty": "Ghostty",
     "wezterm": "WezTerm",
     "vscode": "VS Code",
+    "rex": "Rex",
     TMUX: "tmux",
 }
 
@@ -77,6 +79,8 @@ def detect_terminal_info(env: Mapping[str, str] | None = None) -> tuple[str, str
     env = os.environ if env is None else env
     if env.get("TMUX") or env.get("TMUX_PANE"):
         return TMUX, ""
+    if env.get("REX_BLOCK"):
+        return "rex", ""
     raw = detect_terminal(env)
     if not raw and env.get("ITERM_SESSION_ID"):
         raw = "iTerm2"
