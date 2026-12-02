@@ -1311,6 +1311,9 @@ def _hook_sessions(
         rows_by_key: dict[tuple[str, str], list[Session]] = {}
         pid_resolved: set[str] = set()
         claimed_pids: dict[tuple[str, str], set[int]] = {}
+        # 同一個 agent_pid 在單次 discovery 只問一次 ps（常駐程式上可能綁了很多筆舊記錄）。
+        # 用單次呼叫範圍的 dict，而不是 TTL 快取：TTL 會讓「CLI 剛結束」的判定延遲。
+        internal_pid_memo: dict[int, bool] = {}
         for s in out:
             pk = _canonical_provider(s.provider)
             if pk not in _PROVIDER_PROCS:
@@ -1323,12 +1326,11 @@ def _hook_sessions(
                 live_pids = pids_by_provider[pk]
                 # 舊版 hook 可能把 agent_pid 綁到 Codex app-server 常駐程式（不是互動 CLI）：
                 # 視同沒綁定，交給底下的 cwd／tty 判定，不能因為它不在 CLI pid 清單就判 ENDED。
-                bound_to_internal = (
-                    live_pids is not None
-                    and pk == "codex"
-                    and s.agent_pid not in live_pids
-                    and is_codex_internal_pid(s.agent_pid)
-                )
+                bound_to_internal = False
+                if live_pids is not None and pk == "codex" and s.agent_pid not in live_pids:
+                    if s.agent_pid not in internal_pid_memo:
+                        internal_pid_memo[s.agent_pid] = is_codex_internal_pid(s.agent_pid)
+                    bound_to_internal = internal_pid_memo[s.agent_pid]
                 if live_pids is not None and not bound_to_internal:
                     if s.agent_pid not in live_pids:
                         s.status = Status.ENDED

@@ -52,6 +52,7 @@ from ring.registry import (
     Session,
     Status,
     _pid_tty,
+    is_codex_internal_pid,
     ps_args,
     unhide_session,
 )
@@ -387,7 +388,16 @@ def _update_session_state(
     )
     if same_binding and agent_pid is None:
         # 查詢未知不是 session 換人；保留已取得的前景身分，成功的新 lookup 仍可重新綁定。
-        agent_pid = previous_pid
+        # 例外：舊綁定確定是 Codex 內部 process（app-server 等，ps 查得到 args）就清成未綁定；
+        # ps 失敗（查不到 args）不算確定，仍沿用舊值。
+        previous_is_internal = (
+            not is_subagent_event
+            and previous_pid is not None
+            and "codex" in process_names
+            and is_codex_internal_pid(previous_pid)
+        )
+        if not previous_is_internal:
+            agent_pid = previous_pid
 
     reset_waits = not is_subagent_event and (
         event.event == "SessionStart" or (previous_pid is not None and agent_pid != previous_pid)

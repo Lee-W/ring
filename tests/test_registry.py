@@ -1145,6 +1145,25 @@ def test_hook_sessions_codex_pid_bound_to_app_server_ends_when_cli_gone(
     assert sessions[0].status is Status.ENDED
 
 
+def test_hook_sessions_checks_internal_pid_once_per_discovery(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """多筆記錄綁在同一個 app-server pid 時，一次 discovery 只問一次 ps。"""
+    registry_dir = tmp_path / "sessions"
+    for i in range(3):
+        _write_hook_session(registry_dir, f"t{i}", f"/work/app{i}", "", "codex", agent_pid=44108)
+    monkeypatch.setattr("ring.registry.RING_REGISTRY", registry_dir)
+    calls: list[int] = []
+
+    def fake_is_internal(pid: int) -> bool:
+        calls.append(pid)
+        return True
+
+    monkeypatch.setattr(registry, "is_codex_internal_pid", fake_is_internal)
+
+    _hook_sessions(procs_by_provider={"codex": []}, pids_by_provider={"codex": [99915]})
+
+    assert calls == [44108]
+
+
 @pytest.mark.parametrize("provider", ["claude-code", "codex"])
 @pytest.mark.parametrize("legacy_tty", ["/dev/ttys001", "/dev/ttys002", ""])
 def test_hook_sessions_mixed_formats_do_not_share_claimed_process(
