@@ -45,12 +45,14 @@ from ring.hook_protocol import HOOK_EVENTS, NormalizedHookEvent, adapter_for, pr
 from ring.i18n import gettext as _
 from ring.i18n import set_lang
 from ring.payload_log import maybe_log_raw_payload
+from ring.ps_parse import _is_codex_internal_process
 from ring.question_detect import stop_last_assistant_text, trailing_question_detail
 from ring.registry import (
     RING_REGISTRY,
     Session,
     Status,
     _pid_tty,
+    ps_args,
     unhide_session,
 )
 from ring.stats import log_transition
@@ -126,6 +128,22 @@ def _ps_comm(pid: int) -> str | None:
     return out.strip() or None
 
 
+def _is_agent_process(pid: int, comm: str, process_names: tuple[str, ...]) -> bool:
+    """comm 吻合 provider 名稱，且不是 Codex 的 app-server 常駐程式／sandbox。
+
+    app-server 與互動 CLI 共用 ``codex`` binary，光看 comm 分不開；Codex 的 hook 常由
+    app-server 執行，祖先鏈會先碰到它。只在 comm 為 codex 時多花一次 ``ps`` 看 args，
+    查不到 args 就保守不綁（寧可交給 cwd／tty 判定，也不硬綁猜的 PID）。
+    """
+    name = Path(comm.strip()).name
+    if name not in process_names:
+        return False
+    if name != "codex":
+        return True
+    args = ps_args(pid)
+    return args is not None and not _is_codex_internal_process(args)
+
+
 def _ps_table() -> dict[int, tuple[int, str]] | None:
     """單次 ``ps -Ao pid=,ppid=,comm=`` 拿整張行程表：``{pid: (ppid, comm)}``；失敗回 None。
 
@@ -161,7 +179,7 @@ def _session_pid(process_names: tuple[str, ...]) -> int | None:
         if row is None:
             return None
         ppid, comm = row
-        if Path(comm.strip()).name in process_names:
+        if _is_agent_process(pid, comm, process_names):
             return pid
         if ppid <= 1:
             return None
@@ -172,7 +190,7 @@ def _session_pid(process_names: tuple[str, ...]) -> int | None:
 def _confirm_previous_pid(previous_pid: int, process_names: tuple[str, ...]) -> bool:
     """registry 已記錄的 agent pid 是否仍活著、且仍是同一種 agent（單次 ``ps``，免祖先爬）。"""
     comm = _ps_comm(previous_pid)
-    return comm is not None and Path(comm).name in process_names
+    return comm is not None and _is_agent_process(previous_pid, comm, process_names)
 
 
 def _controlling_tty() -> str:

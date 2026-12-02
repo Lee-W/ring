@@ -1114,6 +1114,37 @@ def test_hook_sessions_exact_pid_keeps_live_wait_despite_cwd_or_tty_mismatch(
     assert sessions[0].status is Status.WAITING
 
 
+def test_hook_sessions_codex_pid_bound_to_app_server_falls_back_to_cwd(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """舊 row 的 agent_pid 指向 app-server 常駐程式時，視為未綁定，同 cwd 有活 CLI 就不是 ended。"""
+    registry_dir = tmp_path / "sessions"
+    _write_hook_session(registry_dir, "t1", "/work/app", "", "codex", status="idle", agent_pid=44108)
+    monkeypatch.setattr("ring.registry.RING_REGISTRY", registry_dir)
+    monkeypatch.setattr(registry, "is_codex_internal_pid", lambda pid: pid == 44108)
+
+    sessions = _hook_sessions(
+        procs_by_provider={"codex": [("/work/app", "/dev/ttys008")]},
+        pids_by_provider={"codex": [99915]},
+    )
+
+    assert sessions[0].status is not Status.ENDED
+
+
+def test_hook_sessions_codex_pid_bound_to_app_server_ends_when_cli_gone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """綁到 app-server 的 row 只是改走 cwd／tty 判定；CLI 真的不在了仍判 ended。"""
+    registry_dir = tmp_path / "sessions"
+    _write_hook_session(registry_dir, "t1", "/work/app", "", "codex", status="idle", agent_pid=44108)
+    monkeypatch.setattr("ring.registry.RING_REGISTRY", registry_dir)
+    monkeypatch.setattr(registry, "is_codex_internal_pid", lambda pid: pid == 44108)
+
+    sessions = _hook_sessions(procs_by_provider={"codex": []}, pids_by_provider={"codex": []})
+
+    assert sessions[0].status is Status.ENDED
+
+
 @pytest.mark.parametrize("provider", ["claude-code", "codex"])
 @pytest.mark.parametrize("legacy_tty", ["/dev/ttys001", "/dev/ttys002", ""])
 def test_hook_sessions_mixed_formats_do_not_share_claimed_process(
