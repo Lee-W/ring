@@ -63,6 +63,31 @@ def test_session_pid_walks_to_provider_process(monkeypatch: pytest.MonkeyPatch) 
     assert real_session_pid(("claude",)) == 200
 
 
+_APP_SERVER_ARGS = "/home/u/.codex/packages/app-server-daemon/bin/codex app-server --listen unix:// --managed-daemon"
+
+
+def test_session_pid_skips_codex_app_server_ancestor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Codex hook 由 app-server 常駐程式執行時，祖先鏈上的 app-server 不算 agent，不硬綁。"""
+    monkeypatch.setattr("ring.hook.os.getppid", lambda: 300)
+    table = {
+        300: (200, "/bin/zsh"),
+        200: (50, "/home/u/.codex/packages/app-server-daemon/bin/codex"),
+        50: (1, "/home/u/.codex/packages/app-server-daemon/bin/codex"),
+    }
+    monkeypatch.setattr(hook, "_ps_table", lambda: table)
+    monkeypatch.setattr(hook, "ps_args", lambda _pid: _APP_SERVER_ARGS)
+
+    assert real_session_pid(("codex",)) is None
+
+
+def test_session_pid_binds_interactive_codex_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("ring.hook.os.getppid", lambda: 300)
+    monkeypatch.setattr(hook, "_ps_table", lambda: {300: (200, "/bin/zsh"), 200: (100, "codex")})
+    monkeypatch.setattr(hook, "ps_args", lambda _pid: "codex resume abc")
+
+    assert real_session_pid(("codex",)) == 200
+
+
 class _PsSpy:
     """攔截 subprocess.run，記錄 ps 呼叫並依參數回假輸出。"""
 

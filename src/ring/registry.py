@@ -707,6 +707,26 @@ def running_codex_pids() -> list[int] | None:
     return pids
 
 
+def ps_args(pid: int) -> str | None:
+    """單次 ``ps -o args= -p <pid>``：失敗或 pid 不在回 None。"""
+    try:
+        out = subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.strip() or None
+
+
+def is_codex_internal_pid(pid: int) -> bool:
+    """pid 是否為 Codex 內部 process（app-server 常駐程式、sandbox）。
+
+    不能從 ``_ps_codex_snapshot`` 查：``ps`` 的 comm 欄在非末欄會被截成 16 字元，
+    常駐程式的完整路徑 comm 因此對不上 ``codex``，不在快照裡。改逐 pid 讀 args；
+    查不到（pid 已不在或 ps 失敗）回 False，維持既有判定。
+    """
+    args = ps_args(pid)
+    return args is not None and _is_codex_internal_process(args)
+
+
 def _codex_tty_map() -> dict[int, str] | None:
     """pid → tty，來自 ``_ps_codex_snapshot()`` 共用的快照，不再多開一次 ``ps``。
 
@@ -1301,7 +1321,15 @@ def _hook_sessions(
             rows_by_key.setdefault(key, []).append(s)
             if s.agent_pid is not None and pids_by_provider is not None and pk in pids_by_provider:
                 live_pids = pids_by_provider[pk]
-                if live_pids is not None:
+                # 舊版 hook 可能把 agent_pid 綁到 Codex app-server 常駐程式（不是互動 CLI）：
+                # 視同沒綁定，交給底下的 cwd／tty 判定，不能因為它不在 CLI pid 清單就判 ENDED。
+                bound_to_internal = (
+                    live_pids is not None
+                    and pk == "codex"
+                    and s.agent_pid not in live_pids
+                    and is_codex_internal_pid(s.agent_pid)
+                )
+                if live_pids is not None and not bound_to_internal:
                     if s.agent_pid not in live_pids:
                         s.status = Status.ENDED
                     else:
