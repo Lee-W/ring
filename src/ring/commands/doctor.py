@@ -9,6 +9,7 @@ from ring.agent_notify import native_notify_status
 from ring.commands._args import strip_lang
 from ring.config import CONFIG_PATH, get_config
 from ring.focus.kitty import sockets as kitty_sockets
+from ring.focus.rex import find_cli as find_rex_cli
 from ring.gc import DEFAULT_OLDER_THAN_SECONDS
 from ring.gc import collect_candidates as gc_collect_candidates
 from ring.i18n import gettext as _
@@ -160,6 +161,8 @@ def run_doctor(args: list[str]) -> int:
                 avail_str = _("不可用（kitty remote control 沒開：kitty.conf 要設 allow_remote_control ＋ listen_on）")
             else:
                 avail_str = _("可用")
+        elif name_lower == "rex":
+            avail_str = _("可用") if find_rex_cli() else _("不可用")
         elif name_lower == "linux-wm":
             if not sys.platform.startswith("linux"):
                 avail_str = _("不可用（非 Linux）")

@@ -19,9 +19,10 @@ def _sess(tmux_target: str | None = None, tty: str | None = None) -> Session:
 
 
 @pytest.fixture(autouse=True)
-def _disable_host_neovim(monkeypatch: pytest.MonkeyPatch) -> None:
-    """既有 focuser tests 不應取決於執行測試的機器是否裝了 nvim。"""
+def _disable_host_focusers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """既有 focuser 測試不應取決於執行測試的機器是否裝了 nvim 或 Rex。"""
     monkeypatch.setattr("ring.focus.neovim.which", lambda _name: None)
+    monkeypatch.setattr("ring.focus.rex.find_cli", lambda: None)
 
 
 def test_jump_no_target_reports_reason() -> None:

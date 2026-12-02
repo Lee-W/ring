@@ -745,7 +745,7 @@ def _perm_screen(name: str) -> str:
 
 @pytest.mark.asyncio
 async def test_permission_reply_without_tmux_target(monkeypatch: pytest.MonkeyPatch) -> None:
-    """無 tmux 座標 → toast 拒絕、不 crash、不碰 tmux。"""
+    """無終端座標時顯示提示。"""
     sessions = [Session("a", "/x/maigo", Status.WAITING, 0.0, "→ Bash", "hook")]  # tmux_target=None
     monkeypatch.setattr(tui, "board", lambda show_all: sessions)
     monkeypatch.setattr(tui, "running_agent_pids", lambda: [1])
@@ -757,7 +757,7 @@ async def test_permission_reply_without_tmux_target(monkeypatch: pytest.MonkeyPa
         await pilot.press("p")
         from textual.widgets import Static
 
-        assert "tmux" in str(app.query_one("#status", Static).render())
+        assert "cannot find a terminal pane" in str(app.query_one("#status", Static).render())
         assert captured == []  # 連 capture 都不該發生
 
 

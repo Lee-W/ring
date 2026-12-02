@@ -3,7 +3,7 @@
 每個終端是一個 ``Focuser``（見 ``base.Focuser``）：core 不認識任何具體終端，
 只依序問每個 focuser「這個 session 歸不歸你管」。要支援新終端＝寫一個模組、
 ``register_focuser()`` 註冊，core 零改動。內建：Neovim terminal / tmux / iTerm2 /
-Terminal.app / kitty（remote control socket）/ Linux X11 視窗（wmctrl，best-effort fallback）。
+Terminal.app / kitty（remote control socket）/ Rex / Linux X11 視窗（wmctrl，best-effort fallback）。
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from ring.focus.iterm2 import focuser as _iterm2
 from ring.focus.kitty import focuser as _kitty
 from ring.focus.linux_wm import focuser as _linux_wm
 from ring.focus.neovim import focuser as _neovim
+from ring.focus.rex import focuser as _rex
 from ring.focus.terminal import focuser as _terminal
 from ring.focus.tmux import focuser as _tmux
 from ring.focus.trace import log_jump
@@ -25,6 +26,7 @@ from ring.registry import Session, Status
 _BUILTIN: dict[str, Focuser] = {
     "Neovim": _neovim,
     "tmux": _tmux,
+    "Rex": _rex,
     "iTerm2": _iterm2,
     "Terminal": _terminal,
     "kitty": _kitty,

@@ -85,6 +85,10 @@ eval "$(ring completion bash)"
 如果 TUI 正在跑，`ring focus` 會先把請求交給 TUI，讓游標選中該 session；沒有 TUI 時才直接跳終端。目前內建支援：
 
 - **tmux**：`switch-client` 直接切到那個 pane（你跟它要在同一個 tmux server）。
+- **Rex**（macOS）：使用本機 Rex CLI 依 `tty` 找到分割窗格並將 Rex 帶到前景。
+  支援預設的本機 Rex Server。CLI 可從 PATH 或預設安裝位置的 Rex.app 取得。
+  跳轉需要在 Rex 的 **Settings → General → Client Info** 開啟 **Remote Control**。
+  如果有自訂 `focusers` 清單，請加入 `"Rex"`。
 - **iTerm2 / Terminal.app**（macOS）：用 session 的 `tty` 透過 AppleScript 聚焦對應分頁，
   自動分辨是哪個 app（沒在跑的 app 不會被喚醒）。第一次會跳系統「自動化」授權，准一次即可。
 - **kitty**：連上 kitty 的 remote control socket，列出視窗、用 `tty` 比對出正確的那個，
@@ -150,13 +154,14 @@ RiNG TUI 正在跑時，跳回看板並選中該列；沒有 TUI 時，直接嘗
   送數字，跟上面「跳轉」用的是同一套 `tty` → window 定位。**前置條件**同上面 kitty focuser
   那段——remote control 要開。**限制**：tmux 內的 session 一律走 tmux backend，
   不會被 kitty 搶走；Linux 端尚未實測。
+- **macOS 上直接開在 Rex 的 session**：沿用跳轉的窗格定位，僅從目前可見的畫面辨識對話框。
 
 安全底線：畫面上解析不到可辨識的對話框（標記、編號、游標任一缺）就只提示、**絕不送鍵**——
 對話框不在時按鍵會落進聊天輸入框變成文字；萬一送出的瞬間對話框剛好消失、數字落進輸入框，
 RiNG 會自動補一個 Backspace 清掉並警告你。
 
-**限制**：要有 tmux pane 座標、（macOS 上）測得到 tty 的 iTerm2 session、或 remote control
-有開且配得到 window 的 kitty session，才抓得到畫面；其餘 session 請按 `Enter` 跳過去回。
+**限制**：要有 tmux pane 座標，或能用 tty 定位到 macOS 上的 iTerm2、Rex，或已開啟
+remote control 的 kitty 分頁。其他 session 請按 `Enter` 跳過去回。
 
 ### 等你時發通知
 
@@ -506,7 +511,7 @@ notify_debounce_seconds = 0      # 跨 session 通知合流窗口秒數；0 = �
 notify_ntfy_url = ""             # 設完整 ntfy topic URL 啟用手機推播（如 https://ntfy.sh/my-topic）
 notify_webhook_url = ""          # 設 URL 啟用通用 webhook 後端（JSON POST）
 notify_also = []                 # 主後端之外「加發」的後端，如 ["ntfy"]（桌面＋手機各一份）
-focusers = ["Neovim", "tmux", "iTerm2", "Terminal", "kitty", "linux-wm"]   # 跳轉嘗試順序
+focusers = ["Neovim", "tmux", "Rex", "iTerm2", "Terminal", "kitty", "linux-wm"]   # 跳轉嘗試順序
 plugins = []                     # 啟動時 import 的外部 plugin 模組（見「支援的工具與擴充」）
 debug_payload_log = false        # 診斷時記錄原始 hook payload；可能含使用者輸入，預設關閉
 
@@ -541,7 +546,7 @@ core 不綁死任何特定工具或終端。三個維度都可插拔，每個都
 | 維度 | 在做什麼 | 內建 |
 |------|----------|------|
 | `SessionSource` | 從哪裡找到 session | Claude Code、Codex、Ollama、llama.cpp、RiNG hook registry |
-| `Focuser` | 跳轉時把焦點帶去哪個終端 | tmux、iTerm2、Terminal.app、kitty、Linux X11（wmctrl）|
+| `Focuser` | 跳轉時把焦點帶去哪個終端 | tmux、Rex、iTerm2、Terminal.app、kitty、Linux X11（wmctrl）|
 | `Notifier` | 等你時怎麼發系統通知 | terminal-notifier、osascript、notify-send、ntfy、webhook |
 
 每個維度各自一個 package（`ring/sources/`、`ring/focus/`、`ring/notify/`），每個後端是裡面
@@ -595,7 +600,7 @@ register_source(MyToolSource())
 
 跳轉的終端整合也一樣——寫個符合 `Focuser` 協定的類別（`try_focus(session) ->
 (ok, msg) | None`），呼叫 `ring.focus.register_focuser(MyFocuser())`。內建 Neovim terminal / tmux /
-iTerm2 / Terminal.app / kitty / Linux X11 視窗（wmctrl），各自一個模組（`ring/focus/neovim.py`、
+Rex / iTerm2 / Terminal.app / kitty / Linux X11 視窗（wmctrl），各自一個模組（`ring/focus/neovim.py`、
 `ring/focus/tmux.py`、`ring/focus/kitty.py` …）。Neovim focuser 會先透過 `$NVIM` server socket 切到
 承載該 session 的 `:terminal` buffer，再交給外層 focuser 聚焦 pane 或視窗。
 要再加 Ghostty / WezTerm，就照這個模式新增 focuser；嘗試順序也能用 config 的 `focusers` 調整。

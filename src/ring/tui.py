@@ -628,7 +628,7 @@ class RingApp(App[None]):
         """游標列的 session 掛著權限對話框時，就地讀出選項讓你選、代按，不必跳過去。
 
         支援 tmux 內的 session、remote control 有開且 tty 配得到 window 的 kitty
-        session，以及（macOS 上）直接開在 iTerm2 分頁、沒有 tmux 的 session——backend
+        session，以及直接開在支援終端分頁的 session。backend
         選擇見 ``permission.select_backend``。解析不到可辨識的權限對話框就只 toast、
         絕不送鍵——沒有對話框時按鍵會落進聊天輸入框變成文字。
         """
@@ -659,8 +659,7 @@ class RingApp(App[None]):
             else:
                 self._toast(
                     _(
-                        "{project}：抓不到這個 session 的畫面"
-                        "（不在 tmux，也不是可控的 iTerm2／kitty 視窗），無法就地回覆",
+                        "{project}：找不到可控制的終端分頁，無法就地回覆",
                         project=name,
                     )
                 )
@@ -749,7 +748,9 @@ class RingApp(App[None]):
         messages = {
             permission.ReplyOutcome.NO_DIALOG: _("{project}：權限對話框已不在，未送出任何按鍵", project=name),
             permission.ReplyOutcome.CHANGED: _("{project}：對話框內容已變化，未送出；請再按一次 p", project=name),
-            permission.ReplyOutcome.SEND_FAILED: _("{project}：tmux send-keys 失敗，沒能回覆", project=name),
+            permission.ReplyOutcome.SEND_FAILED: _(
+                "{project}：{backend} 送鍵失敗，沒能回覆", project=name, backend=backend.name
+            ),
             permission.ReplyOutcome.STILL_PRESENT: _("{project}：已送出但對話框還在，請跳過去確認", project=name),
             permission.ReplyOutcome.MISFIRE: _(
                 "{project}：對話框已不在，數字落進輸入框，已補 Backspace 清掉", project=name
