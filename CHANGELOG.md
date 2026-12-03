@@ -1,3 +1,16 @@
+## 0.20.0 (2026-12-03)
+
+### Feat
+
+- 通知以 session 分組，離開等你時自動撤回
+- 通知聲依提醒時機設定，預設只在首次轉入等你時響一次
+
+### Fix
+
+- 終端欄只在橫跨兩種以上 terminal 時顯示，iTerm2 後綴改為視窗
+- 內部 process 的判斷在單次 discovery 只查一次，hook 清掉綁在 app-server 的舊 pid
+- Codex hook 不再把 app-server 常駐程式綁成 agent pid，舊綁定視為未綁定
+
 ## 0.19.0 (2026-12-02)
 
 ### Feat
