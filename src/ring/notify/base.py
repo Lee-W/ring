@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from ring.config import Config, get_config
 from ring.i18n import gettext as _
 from ring.labels import get_label
 from ring.registry import Session
@@ -46,6 +47,18 @@ def is_summary_session(session: Session) -> bool:
     不會像 sentinel id 那樣找不到 session。
     """
     return session.is_summary
+
+
+def wants_sound(session: Session, cfg: Config | None = None) -> bool:
+    """這則通知要不要帶聲音：``notify_sound`` 是總開關，再看提醒時機在不在 ``notify_sound_events``。
+
+    後端已經拿著自己的 ``cfg`` 時傳進來，免得同一次送出讀到兩份設定。
+    """
+    cfg = cfg or get_config()
+    if not cfg.notify_sound:
+        return False
+    occasion = "summary" if session.is_summary else session.notify_occasion
+    return occasion in cfg.notify_sound_events
 
 
 def notify_title(session: Session) -> str:

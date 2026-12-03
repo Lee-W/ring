@@ -179,7 +179,9 @@ on macOS, or in kitty with remote control enabled. For other sessions, press `En
 Default behavior: with hooks installed, the moment a session changes to 🔴 waiting, the hook beeps
 and sends a system notification right then — **no RiNG board needs to be open**, so it rings you even
 after you close the terminal (notifications are event-driven, not polled). While a TUI is open, it
-also nudges you again in-app at 30s / 120s / 300s if the session keeps waiting.
+also nudges you again in-app (a toast) at 30s / 120s / 300s if the session keeps waiting.
+Sound defaults to a single beep on the **first** transition to waiting (`notify_sound_events = ["waiting"]`);
+repeat reminders and summary notifications are silent unless you opt in, see "Making Notifications Quieter".
 
 For clickable notifications on macOS, install `terminal-notifier`:
 
@@ -204,6 +206,34 @@ notify_also = ["ntfy"]                             # desktop notification as usu
 
 `notify_backend = "ntfy"` pushes to the phone only. For Slack / your own bot / IFTTT, set
 `notify_webhook_url` to use the generic webhook backend (JSON POST with a stable, additive-only payload).
+
+### Making Notifications Quieter
+
+If notifications feel too loud, these knobs go from light to heavy (all in
+`~/.config/ring/config.toml`; the fields are documented in
+[`src/ring/config.py`](https://github.com/Lee-W/ring/blob/main/src/ring/config.py)):
+
+- `notify_sound_events`: which occasions make a sound. Choose from `"waiting"` (first transition to
+  waiting), `"repeat"` (repeat reminders while it keeps waiting) and `"summary"` (coalesced summary).
+  Default `["waiting"]`; `[]` means never. System notifications and the TUI bell follow the same
+  rule, so an open TUI no longer beeps twice for one wait. External plugin backends do not know this
+  setting and keep making a sound on every notification.
+- `notify_sound = false`: master switch; neither system notifications nor the TUI bell make a sound.
+- `notify_sound_name`: pick a gentler sound.
+- `notify_ignore_dnd = false`: let macOS Focus mode silence RiNG (`true` breaks through Focus).
+- `notify_debounce_seconds`, `waiting_cooldown_seconds`: coalescing and cooldown, see the next
+  section and the config list.
+- `ring quiet 30m`: temporary global quiet.
+- `ring doctor`: checks whether Claude Code's own notification channel is also beeping; sometimes
+  RiNG is not the noisy one.
+
+Known behavior: with `notify_debounce_seconds` above 0, sessions that start waiting later in the same
+window are folded into the summary notification. The summary is silent by default, and the TUI does not
+beep either while a system notifier is available, so those sessions get no sound. Add `"summary"` to
+`notify_sound_events` if you want one (the summary notification itself then carries the sound).
+
+There is currently no setting that turns repeat reminders off: `notify_repeat_seconds = []` falls back
+to the default and `notify_repeat_max = 0` means unlimited. Use `notify_sound_events` to keep them silent.
 
 ### Notification Coalescing And Temporary Quiet (`notify_debounce_seconds` / `ring quiet`)
 
@@ -441,7 +471,7 @@ the TUI only render the board; they no longer send system notifications). The de
 RiNG prefers clickable `terminal-notifier`, then falls back to `osascript` on macOS or `notify-send`
 on Linux. If none are available, RiNG keeps the board running and skips notifications.
 
-Config keys include `notify_sound`, `notify_sound_name`, `notify_ignore_dnd`,
+Config keys include `notify_sound`, `notify_sound_name`, `notify_sound_events`, `notify_ignore_dnd`,
 `notify_repeat_seconds`, `notify_repeat_max`, `notify_backend`, `waiting_cooldown_seconds`, and
 `notify_debounce_seconds`. Custom notification channels can be added by registering another
 `Notifier`.
@@ -514,6 +544,7 @@ codex_permission_wait_seconds = 10  # bare Codex PermissionRequest + hook silenc
 detect_stop_questions = true     # promote Stop to 🔴 waiting when it ends in a plain-text question; false = Stop always 🟡
 notify_sound = true
 notify_sound_name = "Glass"
+notify_sound_events = ["waiting"]  # sound on: waiting (first transition) / repeat / summary; [] = never
 notify_ignore_dnd = false
 notify_backend = "auto"          # auto / terminal-notifier / osascript / notify-send / agent-hooks / none
 notify_repeat_seconds = [30, 120, 300]

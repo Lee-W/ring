@@ -235,3 +235,28 @@ class TestWaitingAlertScheduler:
         result = scheduler.feed([_s("a", Status.WAITING), _s("b", Status.WAITING)])
 
         assert {s.session_id for s in result} == {"a", "b"}
+
+
+class TestRepeatedIds:
+    def _scheduler(self, clock: list[float]) -> WaitingAlertScheduler:
+        return WaitingAlertScheduler(repeat_seconds=(30,), repeat_max=3, now=lambda: clock[0])
+
+    def test_empty_after_prime(self) -> None:
+        clock = [0.0]
+        sch = self._scheduler(clock)
+        sch.feed([_s("a", Status.WAITING)])
+        assert sch.repeated_ids == frozenset()
+
+    def test_first_alert_not_repeated_then_repeat_flagged(self) -> None:
+        clock = [0.0]
+        sch = self._scheduler(clock)
+        sch.feed([_s("x", Status.WORKING)])  # prime
+        waiting = [_s("a", Status.WAITING)]
+        assert [s.session_id for s in sch.feed(waiting)] == ["a"]
+        assert sch.repeated_ids == frozenset()
+        clock[0] = 31.0
+        assert [s.session_id for s in sch.feed(waiting)] == ["a"]
+        assert sch.repeated_ids == frozenset({"a"})
+        clock[0] = 32.0
+        assert sch.feed(waiting) == []
+        assert sch.repeated_ids == frozenset()

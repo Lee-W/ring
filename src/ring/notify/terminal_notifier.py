@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from ring.config import get_config
-from ring.notify.base import notify_message, notify_title
+from ring.notify.base import notify_message, notify_title, wants_sound
 from ring.notify.command import CommandNotifier
 from ring.registry import Session
 
@@ -51,7 +51,7 @@ class TerminalNotifierNotifier(CommandNotifier):
                 "-execute",
                 _ring_focus_command(s.session_id),
             ]
-            if cfg.notify_sound:
+            if wants_sound(s, cfg):
                 cmd.extend(["-sound", cfg.notify_sound_name or "default"])
             if cfg.notify_ignore_dnd:
                 cmd.append("-ignoreDnD")

@@ -86,7 +86,12 @@ def _select_notifier(backend: str) -> Notifier | None:
     return clickable[0] if clickable else available[0]
 
 
-def notify_waiting(sessions: list[Session]) -> str | None:
+def system_notifier_active() -> bool:
+    """目前設定下有沒有系統通知後端會真的發通知（TUI 用來判斷聲音是不是已由系統通知出過）。"""
+    return _select_notifier(get_config().notify_backend) is not None
+
+
+def notify_waiting(sessions: list[Session], *, occasion: str = "waiting") -> str | None:
     """對一批「新轉為等你」的 session 發系統通知。
 
     開頭是合流／quiet 的單一 gate（求值順序：quiet 優先於 debounce，見專案 plan 的節流互動
@@ -109,6 +114,8 @@ def notify_waiting(sessions: list[Session]) -> str | None:
     （建議裝 terminal-notifier 取得點擊跳轉）；其餘情況回 ``None``。失敗一律安靜吞掉。
 
     :param sessions: 新轉為 waiting 的 session 清單；空清單時直接回傳。
+    :param occasion: 提醒時機（``"waiting"`` 首次 / ``"repeat"`` 重複提醒），決定要不要帶聲音
+        （``notify_sound_events``）。enqueue 的路徑不帶：彙總一律算 ``"summary"``。
     :returns: 安裝引導提示字串或 ``None``。
     """
     if not sessions:
@@ -130,6 +137,8 @@ def notify_waiting(sessions: list[Session]) -> str | None:
     if backend == "none":
         return None  # 「完全不發通知」說到做到，notify_also 也不例外
     notifier = _select_notifier(backend)
+    if occasion != "waiting":
+        sessions = [replace(s, notify_occasion=occasion) for s in sessions]
     if notifier is not None:
         notifier.send(sessions)
     _send_also(sessions, cfg.notify_also, primary=notifier)

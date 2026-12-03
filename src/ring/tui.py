@@ -14,6 +14,7 @@ import contextlib
 import os
 import time
 from dataclasses import replace
+from functools import partial
 from typing import ClassVar
 
 from rich.text import Text
@@ -321,6 +322,27 @@ class RingApp(App[None]):
         """訊息 / 提醒用顯示名：取過名用名字，否則用專案名（與看板專案欄一致）。"""
         return labeled_project(s.project, get_label(s.session_id))
 
+    @staticmethod
+    def _should_bell(alerts: list[Session], repeated: frozenset[str]) -> bool:
+        """見 ``_ring_on_waiting_alerts`` docstring 的響鈴規則。"""
+        cfg = get_config()
+        if not cfg.notify_sound:
+            return False
+        try:
+            from ring.notify import system_notifier_active
+
+            system_on = system_notifier_active()
+        except Exception:
+            system_on = False
+        for a in alerts:
+            is_repeat = a.session_id in repeated
+            if ("repeat" if is_repeat else "waiting") not in cfg.notify_sound_events:
+                continue
+            is_codex_permission = a.provider == "codex" and a.waiting_kind == "permission"
+            if not (system_on and (not is_repeat or is_codex_permission)):
+                return True
+        return False
+
     async def _ring_on_waiting_alerts(self, alerts: list[Session]) -> None:
         """有 session 需要提醒 → RiNG 真的「ring」你（響鈴 + toast 通知）。
 
@@ -342,20 +364,34 @@ class RingApp(App[None]):
         會在 quiet active 時把它 enqueue、不發送——這才是 quiet 期間該有的「延後」行為。
         quiet active 時只跳過 in-app 鈴／toast（bell / self.notify），系統通知交給
         ``notify_waiting`` 自己的 gate 決定。
+
+        響鈴規則（跟系統通知聲同一套，``notify_sound`` 是總開關、``notify_sound_events`` 決定時機）：
+        批次中至少一個 alert 同時滿足「時機在 ``notify_sound_events``」與「這個聲音沒被系統通知出過」
+        才 ``bell()``。時機：在 ``WaitingAlertScheduler.repeated_ids`` 裡是 ``"repeat"``，否則
+        ``"waiting"``。系統通知出過聲＝有可用後端，且不是「重複提醒但非 codex 核可等待」
+        （重複提醒只有 codex 核可等待才走系統通知）。避免開著 TUI 時同一次等待響兩次。
+        toast 不出聲，照舊每批都顯示。
         """
         if not alerts:
             return
+        repeated = self._alerts.repeated_ids
         promoted = [s for s in alerts if s.provider == "codex" and s.waiting_kind == "permission"]
-        if promoted:
+        for occasion, group in (
+            ("waiting", [s for s in promoted if s.session_id not in repeated]),
+            ("repeat", [s for s in promoted if s.session_id in repeated]),
+        ):
+            if not group:
+                continue
             try:
                 from ring.notify import notify_waiting
 
-                await asyncio.to_thread(notify_waiting, promoted)
+                await asyncio.to_thread(partial(notify_waiting, group, occasion=occasion))
             except Exception:
                 pass
         if quiet_active(time.time()):
             return
-        self.bell()
+        if self._should_bell(alerts, repeated):
+            self.bell()
         names = ", ".join(sorted(self._display_name(s) for s in alerts))
         self.notify(_("🔔 {names} 在等你回話", names=names), timeout=8)
 

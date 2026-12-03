@@ -210,3 +210,32 @@ def test_known_keys_do_not_warn(tmp_path: Path, capsys: pytest.CaptureFixture[st
     p.write_text('lang = "en"\ninterval = 1.5\n\n[colors]\nwaiting = "bold magenta"\n')
     load(p)
     assert capsys.readouterr().err == ""
+
+
+# --------------------------------------------------------------------------- notify_sound_events
+
+
+def test_notify_sound_events_defaults_to_waiting_only(tmp_path: Path) -> None:
+    assert load(tmp_path / "nope.toml").notify_sound_events == ("waiting",)
+
+
+@pytest.mark.parametrize(
+    ("toml_line", "expected"),
+    [
+        ("notify_sound_events = []\n", ()),
+        ('notify_sound_events = ["repeat", "bogus"]\n', ("repeat",)),
+        ('notify_sound_events = ["bogus"]\n', ("waiting",)),
+        ('notify_sound_events = "waiting"\n', ("waiting",)),
+        ('notify_sound_events = ["waiting", "repeat", "summary"]\n', ("waiting", "repeat", "summary")),
+    ],
+)
+def test_notify_sound_events_parsing(tmp_path: Path, toml_line: str, expected: tuple[str, ...]) -> None:
+    p = tmp_path / "config.toml"
+    p.write_text(toml_line)
+    assert load(p).notify_sound_events == expected
+
+
+def test_set_value_notify_sound_events_round_trips(tmp_path: Path) -> None:
+    p = tmp_path / "config.toml"
+    set_value("notify_sound_events", "waiting,repeat", p)
+    assert load(p).notify_sound_events == ("waiting", "repeat")

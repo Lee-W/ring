@@ -393,6 +393,9 @@ class Session:
     # 只是借一個「真實 session 的欄位」組出來的通知 payload，讓 notify_title / notify_message
     # 改用彙總句式。session_id 本身維持真實值（不覆寫成 sentinel），點擊通知才能正確 focus。
     is_summary: bool = field(default=False, repr=False, compare=False)
+    # 這則通知的提醒時機（"waiting" 首次轉入 / "repeat" 重複提醒；彙總看 is_summary），
+    # 只用來決定要不要帶聲音（見 ring.notify.base.wants_sound），不影響 session 本身。
+    notify_occasion: str = field(default="waiting", repr=False, compare=False)
     waiting_requests: tuple[WaitingRequest, ...] = ()
 
     @property
