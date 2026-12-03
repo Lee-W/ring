@@ -47,21 +47,21 @@ still count sessions.
 
 ### Terminal column
 
-When sessions run in different terminals (kitty, iTerm2, Terminal.app, Ghostty, WezTerm, VS Code, tmux, ...) or in
-several windows of the same terminal, the board adds a "terminal" column showing where each session lives.
-Inside tmux it always shows `tmux` (the exact pane is in the "go to" column). When windows or tabs of one terminal can be
-told apart, a short suffix is added (for example `kitty:3`, `iTerm2:w0t1p0`; terminals without a window id fall back to
-the short tty name, such as `Ghostty:ttys003`).
+When sessions run in two or more different terminals (kitty, iTerm2, Terminal.app, Ghostty, WezTerm, VS Code, tmux, ...),
+the board adds a "terminal" column showing where each session lives. If you only use one terminal (however many windows
+or tabs), the column is not shown. Inside tmux it always shows `tmux` (the exact pane is in the "go to" column).
+When the column is shown, only iTerm2 gets a window suffix, and only when its sessions span several windows (for example
+`iTerm2:w1`); kitty, tmux, Ghostty, WezTerm, Terminal.app, VS Code and Rex show the name only.
 
-- Labels are at most 16 characters: long names are shortened but the suffix is kept, and when suffixes are too long or
-  collide they are replaced by stable serial numbers (`:1`, `:2`, ... in id/tty order).
-- The column only appears when the present sessions show two or more distinct labels; if everything runs in one terminal
-  the board looks as before.
+- Labels are at most 16 characters; overly long names are shortened.
+- The column only appears when the present sessions span two or more distinct terminals; `—` (nothing recorded) does not
+  count as a terminal and never triggers the column on its own.
 - The hook records the value from the environment at event time, so sessions found only by scanning (no hook installed)
   have an empty value (shown as `—`).
 - JSON always carries `terminal` and `terminal_id` per session (empty string when unknown).
-- Window ids are currently read only for kitty (`KITTY_WINDOW_ID`, `KITTY_PID`) and iTerm2 (`ITERM_SESSION_ID`); other
-  terminals are recognised by kind only.
+- The hook still records ids for kitty (`KITTY_WINDOW_ID`, `KITTY_PID`) and iTerm2 (`ITERM_SESSION_ID`); other terminals
+  are recognised by kind only. Display uses only iTerm2's `w<N>` (window index; the format is seen on one local sample
+  and not confirmed by official docs); if it cannot be parsed, no suffix is added.
 
 ### Shell Completion (`ring completion`)
 

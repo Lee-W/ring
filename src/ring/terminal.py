@@ -5,25 +5,26 @@
 - :func:`detect_terminal_info`：hook 事件當下，從環境變數認出 terminal 種類與視窗識別碼
   （純函式，吃 ``Mapping``）。
 - :func:`terminal_labels`：看板顯示用。輸入全部 session，輸出 ``session_id → 標籤``；同一種
-  terminal 底下分得出兩個以上視窗／分頁時才加短後綴。
+  terminal 底下分得出兩個以上視窗時才加短後綴；後綴只有 iTerm2 有。
 
 環境變數的取用依據（以一手來源為準，查不到的不用）：
 
 - kitty：``KITTY_WINDOW_ID``、``KITTY_PID``（kitty 官方 glossary 有寫）。
 - iTerm2：``ITERM_SESSION_ID``（iTerm2 執行檔內可見此字串；格式未以官方文件確認，
-  所以只當不透明字串用，不解析）。
+  只有本機一個實測樣本 ``w0t7p0:<UUID>``）。顯示時只解析開頭的 ``w<N>`` 當視窗索引，
+  其餘不解析；解析不出就不加後綴。
 - tmux：``TMUX`` / ``TMUX_PANE``。
 - Rex：``REX_BLOCK`` 或 ``TERM_PROGRAM=rex``。
 - 其餘（Terminal.app、Ghostty、WezTerm、VS Code）只用 ``TERM_PROGRAM``（沿用
   ``agent_notify.detect_terminal`` 既有的對照）；它們的視窗識別變數沒有一手實據，
-  不使用——同種多視窗時改靠 tty 區分。
+  不使用；也不用 tty 區分（tty 是分頁／pane 層級，不是視窗），只顯示名稱。
 """
 
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 from typing import Protocol
 
 from ring.agent_notify import detect_terminal
@@ -103,26 +104,21 @@ def terminal_display_name(terminal: str) -> str:
     return _DISPLAY.get(terminal, terminal)
 
 
-def _short_id(terminal: str, terminal_id: str) -> str:
-    """id 中人看得懂的最短部分。"""
-    if terminal == "kitty":
-        return terminal_id.rsplit(":", 1)[-1]
-    if terminal == "iterm2":
-        head = terminal_id.split(":", 1)[0]
-        return head if 0 < len(head) <= 8 else terminal_id[:8]
-    return terminal_id[:8]
+_ITERM_WINDOW = re.compile(r"^(w\d+)t\d+p\d+:")
 
 
-def _tty_short(tty: str | None) -> str:
-    return Path(tty).name if tty else ""
+def _iterm_window(terminal_id: str) -> str:
+    """iTerm2 ``ITERM_SESSION_ID`` 開頭的視窗索引 ``w<N>``；格式不符回空字串。"""
+    match = _ITERM_WINDOW.match(terminal_id)
+    return match.group(1) if match else ""
 
 
 def _discriminator(s: _HasTerminal) -> tuple[str, str]:
-    """``(完整分辨鍵, 短後綴)``。tmux 的座標已在「去哪」欄，不拿 tty 區分。"""
-    if s.terminal_id:
-        return f"id:{s.terminal_id}", _short_id(s.terminal, s.terminal_id)
-    if s.terminal != TMUX and s.tty:
-        return f"tty:{s.tty}", _tty_short(s.tty)
+    """``(完整分辨鍵, 短後綴)``。只有 iTerm2 以視窗索引區分；其餘 terminal 不加後綴。"""
+    if s.terminal == "iterm2":
+        window = _iterm_window(s.terminal_id)
+        if window:
+            return f"id:{window}", window
     return "", ""
 
 
@@ -159,8 +155,8 @@ def _parts(sessions: Sequence[_HasTerminal]) -> dict[str, tuple[str, str]]:
             continue
         name = terminal_display_name(s.terminal)
         key = _discriminator(s)[0]
-        # 兩個以上可分辨的視窗，或「有 id／tty 的」與「什麼都沒有的」並存，才需要後綴；
-        # 沒有 id 的 session 用 tty 短名，tty 也沒有才留光禿名稱。
+        # 兩個以上可分辨的視窗，或「有視窗鍵的」與「沒有的」並存，才需要後綴；
+        # 沒有視窗鍵的留光禿名稱。
         needs = len(variants.get(s.terminal, {})) >= 2 or s.terminal in keyless
         parts[s.session_id] = (name, suffixes[s.terminal][key] if key and needs else "")
     return parts
@@ -190,7 +186,7 @@ def terminal_labels(sessions: Sequence[_HasTerminal]) -> dict[str, str]:
     """每個 session 的「終端」欄標籤（``session_id → 文字``）。
 
     - ``terminal`` 為空 → ``—``；
-    - 同種 terminal 底下有兩個以上可區分的視窗／分頁 → ``名稱:後綴``；否則只有名稱。
+    - 只有 iTerm2 底下有兩個以上不同視窗 → ``名稱:w<N>``；其餘一律只有名稱。
     - 不變量：輸出長度皆 ≤ ``TERMINAL_LABEL_MAX``；截斷前不同的標籤，截斷後仍不同。
       截斷只縮名稱；縮完仍相撞的，退路是「開頭 + … + 序號」。
     """
@@ -215,5 +211,8 @@ def terminal_labels(sessions: Sequence[_HasTerminal]) -> dict[str, str]:
 
 
 def show_terminal_column(sessions: Sequence[_HasTerminal]) -> bool:
-    """在場 session 的標籤有兩種以上不同值時才需要「終端」欄（以截斷前的值判斷）。"""
-    return len(set(_parts(sessions).values())) > 1
+    """在場 session 的非空 ``terminal`` 有兩種以上不同值時才需要「終端」欄。
+
+    空 terminal（顯示 ``—``）不算一種；與後綴無關，以截斷前的原始值判斷。
+    """
+    return len({s.terminal for s in sessions if s.terminal}) >= 2
