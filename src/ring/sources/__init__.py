@@ -171,6 +171,15 @@ def _merge_duplicate_session(current: Session, candidate: Session) -> Session:
     「使用者回應了」。這種 row 只由真人 prompt（tail "working"）或後續 hook 事件清掉，
     否則 Stop 之後任何一筆簿記寫入推進 mtime 都會讓紅色憑空消失。
     """
+    # Codex hook 若拿不到控制終端，沿用同一 thread 的掃描結果，保留 hook 的狀態。
+    if (
+        current.source == "hook"
+        and current.provider == candidate.source == "codex"
+        and not current.tty
+        and candidate.tty
+    ):
+        current = replace(current, tty=candidate.tty)
+
     foreground_wait = next((r for r in current.waiting_requests if r.owner == FOREGROUND_OWNER), None)
     # 背景 hook 會更新 row 的 last_active，但不能讓已解決的前景等待又蓋過 transcript 證據。
     waiting_since = foreground_wait.since if foreground_wait is not None else current.last_active
