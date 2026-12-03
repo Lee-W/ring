@@ -46,15 +46,17 @@ ring --format json | jq '.counts.waiting'
 
 ### 「終端」欄
 
-同時開著多種 terminal（kitty、iTerm2、Terminal.app、Ghostty、WezTerm、VS Code、tmux…），或同一種 terminal 的多個視窗時，
-看板會多一欄「終端」，標出每個 session 在哪。在 tmux 裡一律顯示 `tmux`（確切座標看「去哪」欄）。
-同種 terminal 分得出多個視窗／分頁時會加短後綴（例如 `kitty:3`、`iTerm2:w0t1p0`；沒有視窗 id 的 terminal 改用 tty 短名，如 `Ghostty:ttys003`）。
+同時開著兩種以上的 terminal（kitty、iTerm2、Terminal.app、Ghostty、WezTerm、VS Code、tmux…）時，
+看板會多一欄「終端」，標出每個 session 在哪。只用一種 terminal（不論開幾個視窗、分頁）就不顯示這欄。
+在 tmux 裡一律顯示 `tmux`（確切座標看「去哪」欄）。
+欄位有顯示時，只有 iTerm2 分得出多個視窗才會加視窗後綴（例如 `iTerm2:w1`）；kitty、tmux、Ghostty、WezTerm、Terminal.app、VS Code、Rex 只顯示名稱。
 
-- 標籤最多 16 字元；名稱過長時只縮名稱、保留後綴，後綴太長或互相撞名時改用編號（`:1`、`:2`…，依 id／tty 排序編號）。
-- 只有在場 session 的標籤出現兩種以上不同值時才顯示；全都在同一個 terminal 時與以往相同。
+- 標籤最多 16 字元；過長的名稱會被縮短。
+- 只有在場 session 涵蓋兩種以上不同的 terminal 才顯示；`—`（沒記到）不算一種 terminal、不會單獨觸發這欄。
 - 資料由 hook 在事件當下從環境變數記下，所以**沒裝 hook**、只靠掃描發現的 session 這欄是空的（顯示 `—`）。
 - JSON 每筆都有 `terminal`、`terminal_id`（沒有時為空字串）。
-- 視窗 id 目前只認 kitty（`KITTY_WINDOW_ID`、`KITTY_PID`）與 iTerm2（`ITERM_SESSION_ID`）；其他 terminal 只認得種類。
+- hook 目前會記下 kitty（`KITTY_WINDOW_ID`、`KITTY_PID`）與 iTerm2（`ITERM_SESSION_ID`）的 id，其他 terminal 只認得種類；
+  顯示只用到 iTerm2 的 `w<N>`（視窗索引，格式只有本機實測、未以官方文件確認），解析不出就不加後綴。
 
 ### Shell 補全（`ring completion`）
 

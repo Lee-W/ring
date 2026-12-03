@@ -68,21 +68,24 @@ def test_labels_same_terminal_multiple_windows_get_suffix() -> None:
         _s("a", "kitty", "1:3"),
         _s("b", "kitty", "1:7"),
         _s("c", "iterm2", "w0t0p0:U1"),
-        _s("d", "iterm2", "w0t1p0:U2"),
+        _s("d", "iterm2", "w1t0p0:U2"),
     ]
-    assert terminal_labels(ss) == {"a": "kitty:3", "b": "kitty:7", "c": "iTerm2:w0t0p0", "d": "iTerm2:w0t1p0"}
+    assert terminal_labels(ss) == {"a": "kitty", "b": "kitty", "c": "iTerm2:w0", "d": "iTerm2:w1"}
 
 
-def test_labels_short_suffix_collision_falls_back_to_full_id() -> None:
-    ss = [_s("a", "kitty", "1:3"), _s("b", "kitty", "2:3")]
-    assert terminal_labels(ss) == {"a": "kitty:1:3", "b": "kitty:2:3"}
+def test_pick_suffixes_short_collision_falls_back_to_full_value() -> None:
+    from ring.terminal import _pick_suffixes
+
+    assert _pick_suffixes({"id:1:3": "3", "id:2:3": "3"}) == {"id:1:3": "1:3", "id:2:3": "2:3"}
 
 
-def test_labels_without_id_use_tty_short_name() -> None:
+def test_labels_without_id_never_get_tty_suffix() -> None:
     ss = [_s("a", "ghostty", tty="/dev/ttys003"), _s("b", "ghostty", tty="/dev/ttys004")]
-    assert terminal_labels(ss) == {"a": "Ghostty:ttys003", "b": "Ghostty:ttys004"}
+    assert terminal_labels(ss) == {"a": "Ghostty", "b": "Ghostty"}
     same = [_s("a", "ghostty", tty="/dev/ttys003"), _s("b", "ghostty", tty="/dev/ttys003")]
     assert terminal_labels(same) == {"a": "Ghostty", "b": "Ghostty"}
+    rex = [_s("a", "rex", tty="/dev/ttys003"), _s("b", "rex", tty="/dev/ttys004")]
+    assert terminal_labels(rex) == {"a": "Rex", "b": "Rex"}
 
 
 def test_labels_tmux_never_split_by_tty() -> None:
@@ -90,11 +93,55 @@ def test_labels_tmux_never_split_by_tty() -> None:
     assert terminal_labels(ss) == {"a": "tmux", "b": "tmux"}
 
 
-def test_labels_empty_terminal_uses_dash_and_triggers_column_with_others() -> None:
+def test_labels_empty_terminal_uses_dash_but_does_not_trigger_column() -> None:
     ss = [_s("a"), _s("b", "kitty", "1:3")]
     assert terminal_labels(ss) == {"a": "—", "b": "kitty"}
-    assert show_terminal_column(ss) is True
+    assert show_terminal_column(ss) is False
+    assert show_terminal_column([_s("a"), _s("b", "kitty", "1:3"), _s("c", "iterm2", "w0t0p0:U")]) is True
     assert show_terminal_column([_s("a"), _s("b")]) is False
+    assert show_terminal_column([]) is False
+
+
+def test_column_hidden_for_single_terminal_many_tabs() -> None:
+    ss = [_s(f"s{i}", "iterm2", f"w0t{i}p0:U{i}") for i in range(10)]
+    assert show_terminal_column(ss) is False
+    assert set(terminal_labels(ss).values()) == {"iTerm2"}
+
+
+def test_column_hidden_for_single_terminal_many_windows() -> None:
+    groups = [
+        [_s("a", "iterm2", "w0t0p0:U1"), _s("b", "iterm2", "w1t0p0:U2")],
+        [_s("a", "kitty", "1:3"), _s("b", "kitty", "1:7")],
+        [_s("a", "ghostty", tty="/dev/ttys003"), _s("b", "ghostty", tty="/dev/ttys004")],
+    ]
+    assert [show_terminal_column(g) for g in groups] == [False, False, False]
+
+
+def test_column_shown_for_two_terminal_kinds() -> None:
+    pairs = [
+        [_s("a", "iterm2", "w0t0p0:U"), _s("b", "kitty", "1:3")],
+        [_s("a", "kitty", "1:3"), _s("b", "tmux")],
+        [_s("a", "tmux"), _s("b", "rex")],
+        [_s("a", "iterm2", "w0t0p0:U"), _s("b", "SomeTerm")],
+    ]
+    assert [show_terminal_column(p) for p in pairs] == [True, True, True, True]
+
+
+def test_iterm_window_index_parse() -> None:
+    from ring.terminal import _iterm_window
+
+    assert _iterm_window("w0t7p0:UUID") == "w0"
+    assert _iterm_window("w12t0p3:X") == "w12"
+    assert _iterm_window("w1t0p0:X") != _iterm_window("w10t0p0:X")
+    for bad in ("abc", "", "w0:X", "w0t0:X", "xw0t0p0:X"):
+        assert _iterm_window(bad) == ""
+    ss = [_s("a", "iterm2", "w1t0p0:X"), _s("b", "iterm2", "w10t0p0:X")]
+    assert terminal_labels(ss) == {"a": "iTerm2:w1", "b": "iTerm2:w10"}
+
+
+def test_iterm_same_window_tabs_share_label() -> None:
+    ss = [_s("a", "iterm2", "w0t0p0:A"), _s("b", "iterm2", "w0t1p0:B"), _s("c", "iterm2", "w1t0p0:C")]
+    assert terminal_labels(ss) == {"a": "iTerm2:w0", "b": "iTerm2:w0", "c": "iTerm2:w1"}
 
 
 # ----------------------------------------------------------------------------- render
@@ -281,11 +328,11 @@ def test_labels_differing_only_after_truncation_stay_distinct_and_column_shows()
     assert all(len(v) <= 16 for v in labels.values())
 
 
-def test_long_name_keeps_suffix_when_truncated() -> None:
-    ss = [_s("a", "B" * 30, "1"), _s("b", "B" * 30, "2")]
-    labels = terminal_labels(ss)
-    assert labels["a"] != labels["b"]
-    assert labels["a"].endswith(":1") and labels["b"].endswith(":2")
+def test_fit_keeps_suffix_when_name_truncated() -> None:
+    from ring.terminal import _fit
+
+    fitted = _fit("B" * 30, "w1")
+    assert fitted.endswith(":w1") and len(fitted) <= TERMINAL_LABEL_MAX
 
 
 def test_hook_keeps_previous_id_when_same_terminal_has_no_id_now(monkeypatch: pytest.MonkeyPatch, reg: Path) -> None:
@@ -308,14 +355,14 @@ def test_hook_drops_previous_id_when_terminal_kind_changes(monkeypatch: pytest.M
     assert row["terminal"] == "ghostty" and "terminal_id" not in row
 
 
-def test_labels_id_and_no_id_mix_suffixes_the_no_id_one_with_tty() -> None:
-    ss = [_s("a", "kitty", "1:3", tty="/dev/ttys001"), _s("b", "kitty", tty="/dev/ttys009")]
-    assert terminal_labels(ss) == {"a": "kitty:3", "b": "kitty:ttys009"}
+def test_labels_iterm_window_and_unparsable_id_mix() -> None:
+    ss = [_s("a", "iterm2", "w0t0p0:A"), _s("b", "iterm2", "abc"), _s("c", "iterm2", "w1t0p0:C"), _s("d", "iterm2")]
+    assert terminal_labels(ss) == {"a": "iTerm2:w0", "b": "iTerm2", "c": "iTerm2:w1", "d": "iTerm2"}
 
 
-def test_labels_id_and_no_id_no_tty_leaves_bare_name_for_the_latter() -> None:
-    ss = [_s("a", "kitty", "1:3"), _s("b", "kitty")]
-    assert terminal_labels(ss) == {"a": "kitty:3", "b": "kitty"}
+def test_labels_iterm_unparsable_ids_only_stay_bare() -> None:
+    ss = [_s("a", "iterm2", "abc"), _s("b", "iterm2")]
+    assert terminal_labels(ss) == {"a": "iTerm2", "b": "iTerm2"}
 
 
 def test_labels_tmux_not_split_even_with_ids_mixed() -> None:
@@ -324,19 +371,11 @@ def test_labels_tmux_not_split_even_with_ids_mixed() -> None:
 
 
 # ----------------------------------------------------------------------------- N1：長度與可分辨不變量
-def test_middle_only_difference_ids_stay_short_and_distinct() -> None:
-    ss = [_s(f"s{i}", "iterm2", f"w0t0p0:0{i}" + "U" * 30) for i in range(3)]
-    labels = terminal_labels(ss)
-    assert max(len(v) for v in labels.values()) <= TERMINAL_LABEL_MAX
-    assert len(set(labels.values())) == 3
+def test_serial_suffix_used_when_short_and_full_suffixes_are_too_long() -> None:
+    from ring.terminal import _pick_suffixes
 
-
-def test_serial_suffix_used_when_short_suffixes_collide_and_are_long() -> None:
-    ss = [_s("a", "ghostty", tty="/dev/ttys001"), _s("b", "ghostty", tty="/dev/ttys002")]
-    # tty 短名 ttys001/ttys002 本身可用，維持原樣
-    assert terminal_labels(ss) == {"a": "Ghostty:ttys001", "b": "Ghostty:ttys002"}
-    ss = [_s("a", "wezterm", "X" * 30 + "1"), _s("b", "wezterm", "X" * 30 + "2")]
-    assert terminal_labels(ss) == {"a": "WezTerm:1", "b": "WezTerm:2"}
+    long_a, long_b = "id:" + "X" * 30 + "1", "id:" + "X" * 30 + "2"
+    assert _pick_suffixes({long_a: "XXXXXXXX", long_b: "XXXXXXXX"}) == {long_a: "1", long_b: "2"}
 
 
 def test_unknown_long_names_differing_in_the_middle_get_fallback_serial() -> None:
