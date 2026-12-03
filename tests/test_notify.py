@@ -824,3 +824,53 @@ class TestNotifySummary:
             rc = run_focus([focused_id])
         assert rc == 0
         mock_write_request.assert_called_once_with("real-session-id")
+
+
+class TestSoundOccasions:
+    """notify_sound_events：依提醒時機決定系統通知帶不帶聲音。"""
+
+    def _tn_args(self, cfg: Config, *, occasion: str = "waiting", summary: bool = False) -> list[str]:
+        with (
+            patch("shutil.which", return_value="/usr/local/bin/terminal-notifier"),
+            patch("ring.notify.terminal_notifier.get_config", return_value=cfg),
+            patch("ring.notify.get_config", return_value=cfg),
+            patch("subprocess.run") as mock_run,
+        ):
+            mock_run.return_value = MagicMock(returncode=0)
+            if summary:
+                notify_summary(3, _s("a"))
+            else:
+                notify_waiting([_s("a")], occasion=occasion)
+        args: list[str] = mock_run.call_args[0][0]
+        return args
+
+    def test_first_alert_sounds_by_default(self) -> None:
+        assert "-sound" in self._tn_args(Config())
+
+    def test_repeat_is_silent_by_default(self) -> None:
+        assert "-sound" not in self._tn_args(Config(), occasion="repeat")
+
+    def test_repeat_sounds_when_listed(self) -> None:
+        cfg = Config(notify_sound_events=("waiting", "repeat"))
+        assert "-sound" in self._tn_args(cfg, occasion="repeat")
+
+    def test_summary_is_silent_by_default(self) -> None:
+        assert "-sound" not in self._tn_args(Config(), summary=True)
+
+    def test_summary_sounds_when_listed(self) -> None:
+        assert "-sound" in self._tn_args(Config(notify_sound_events=("summary",)), summary=True)
+
+    def test_master_switch_off_wins(self) -> None:
+        assert "-sound" not in self._tn_args(Config(notify_sound=False, notify_sound_events=("waiting",)))
+
+    def test_osascript_repeat_has_no_sound(self) -> None:
+        with (
+            patch("shutil.which", side_effect=_which_only("osascript")),
+            patch("ring.notify.osascript_notifier.get_config", return_value=Config()),
+            patch("ring.notify.osascript_notifier.osascript") as mock_osa,
+            patch("ring.notify._HINT_MARKER") as mock_marker,
+        ):
+            mock_osa.return_value = (0, "", "")
+            mock_marker.exists.return_value = True
+            notify_waiting([_s("a")], occasion="repeat")
+        assert "sound name" not in mock_osa.call_args[0][0]

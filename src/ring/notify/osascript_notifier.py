@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 
 from ring.config import get_config
-from ring.notify.base import notify_message, notify_title
+from ring.notify.base import notify_message, notify_title, wants_sound
 from ring.notify.command import CommandNotifier
 from ring.osascript import osascript
 from ring.registry import Session
@@ -23,7 +23,7 @@ class OsascriptNotifier(CommandNotifier):
         for s in sessions:
             message = notify_message(s)
             title = notify_title(s)
-            sound = f' sound name "{cfg.notify_sound_name}"' if cfg.notify_sound else ""
+            sound = f' sound name "{cfg.notify_sound_name}"' if wants_sound(s, cfg) else ""
             with contextlib.suppress(Exception):
                 osascript(f'display notification "{message}" with title "{title}"{sound}')
 

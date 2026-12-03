@@ -9,6 +9,7 @@ from textual.widgets import DataTable
 
 import ring.permission as permission
 import ring.tui as tui
+from ring.config import Config
 from ring.registry import Session, Status
 
 
@@ -183,6 +184,9 @@ async def test_new_waiting_rings_bell(monkeypatch: pytest.MonkeyPatch) -> None:
     state: dict[str, list[Session]] = {"sessions": [Session("a", "/x/p", Status.WORKING, 0.0, "-", "scan")]}
     monkeypatch.setattr(tui, "board", lambda show_all: state["sessions"])
     monkeypatch.setattr(tui, "running_agent_pids", lambda: [1])
+
+    # 這條規則依賴「系統通知有沒有出過聲」：無可用系統通知後端時，初次提醒由 TUI 響鈴。
+    monkeypatch.setattr("ring.notify.system_notifier_active", lambda: False)
 
     app = tui.RingApp(lang="en")
     async with app.run_test():
@@ -1344,7 +1348,7 @@ async def test_codex_promoted_waiting_sends_system_notification(monkeypatch: pyt
     monkeypatch.setattr(tui, "board", lambda show_all: state["sessions"])
     monkeypatch.setattr(tui, "running_agent_pids", lambda: [1])
     sent: list[list[Session]] = []
-    monkeypatch.setattr("ring.notify.notify_waiting", lambda sessions: sent.append(sessions))
+    monkeypatch.setattr("ring.notify.notify_waiting", lambda sessions, **_kw: sent.append(sessions))
 
     app = tui.RingApp(lang="en")
     async with app.run_test():
@@ -1375,3 +1379,92 @@ async def test_codex_promoted_waiting_sends_system_notification(monkeypatch: pyt
         await app.workers.wait_for_complete()
         assert len(sent) == 1, "只有 codex 的逾時升紅要代發系統通知"
         assert [s.session_id for s in sent[0]] == ["codex:t1"]
+
+
+# ---------------------------------------------------------------------------
+# 響鈴規則：跟系統通知聲同一套（notify_sound 總開關 ＋ notify_sound_events 時機）
+# ---------------------------------------------------------------------------
+
+
+async def _bells_for(
+    monkeypatch: pytest.MonkeyPatch,
+    alerts: list[Session],
+    *,
+    repeated: frozenset[str] = frozenset(),
+    system_active: bool,
+    cfg: Config | None = None,
+) -> tuple[list[int], list[tuple[list[Session], str]]]:
+    """直接餵一批 alert 給 ``_ring_on_waiting_alerts``，回傳（響鈴次數, notify_waiting 呼叫）。"""
+    monkeypatch.setattr(tui, "board", lambda show_all: [])
+    monkeypatch.setattr(tui, "running_agent_pids", lambda: [1])
+    monkeypatch.setattr(tui, "get_config", lambda: cfg or Config())
+    monkeypatch.setattr("ring.notify.system_notifier_active", lambda: system_active)
+    sent: list[tuple[list[Session], str]] = []
+
+    def _fake_notify(sessions: list[Session], occasion: str = "waiting") -> None:
+        sent.append((sessions, occasion))
+
+    monkeypatch.setattr("ring.notify.notify_waiting", _fake_notify)
+    app = tui.RingApp(lang="en")
+    bells: list[int] = []
+    async with app.run_test():
+        monkeypatch.setattr(app, "bell", lambda: bells.append(1))
+        app._alerts._repeated_ids = repeated
+        await app._ring_on_waiting_alerts(alerts)
+    return bells, sent
+
+
+def _alert(sid: str = "a", provider: str = "claude-code", kind: str = "permission") -> Session:
+    return Session(sid, "/x/p", Status.WAITING, 0.0, "-", "hook", provider=provider, waiting_kind=kind)
+
+
+@pytest.mark.asyncio
+async def test_first_alert_no_bell_when_system_notifier_already_sounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    bells, _ = await _bells_for(monkeypatch, [_alert()], system_active=True)
+    assert bells == []
+
+
+@pytest.mark.asyncio
+async def test_first_alert_bells_when_no_system_notifier(monkeypatch: pytest.MonkeyPatch) -> None:
+    bells, _ = await _bells_for(monkeypatch, [_alert()], system_active=False)
+    assert bells == [1]
+
+
+@pytest.mark.asyncio
+async def test_repeat_alert_silent_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    bells, _ = await _bells_for(monkeypatch, [_alert()], repeated=frozenset({"a"}), system_active=True)
+    assert bells == []
+
+
+@pytest.mark.asyncio
+async def test_repeat_alert_bells_when_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = Config(notify_sound_events=("waiting", "repeat"))
+    bells, _ = await _bells_for(monkeypatch, [_alert()], repeated=frozenset({"a"}), system_active=True, cfg=cfg)
+    assert bells == [1]
+
+
+@pytest.mark.asyncio
+async def test_notify_sound_off_never_bells(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = Config(notify_sound=False, notify_sound_events=("waiting", "repeat"))
+    bells, _ = await _bells_for(
+        monkeypatch, [_alert("a"), _alert("b")], repeated=frozenset({"b"}), system_active=False, cfg=cfg
+    )
+    assert bells == []
+
+
+@pytest.mark.asyncio
+async def test_mixed_batch_bells_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """同一批同時有首次與重複提醒：只要有一個該響就響 1 次（不是每個 alert 各響）。"""
+    cfg = Config(notify_sound_events=("waiting", "repeat"))
+    bells, _ = await _bells_for(
+        monkeypatch, [_alert("a"), _alert("b")], repeated=frozenset({"b"}), system_active=False, cfg=cfg
+    )
+    assert bells == [1]
+
+
+@pytest.mark.asyncio
+async def test_codex_repeat_passes_repeat_occasion(monkeypatch: pytest.MonkeyPatch) -> None:
+    codex_first = _alert("c1", provider="codex")
+    codex_again = _alert("c2", provider="codex")
+    _, sent = await _bells_for(monkeypatch, [codex_first, codex_again], repeated=frozenset({"c2"}), system_active=True)
+    assert sorted((o, [s.session_id for s in ss]) for ss, o in sent) == [("repeat", ["c2"]), ("waiting", ["c1"])]

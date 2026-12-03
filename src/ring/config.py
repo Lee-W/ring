@@ -16,6 +16,7 @@
                                       #   （waiting_kind="question"）；關閉則 Stop 一律 🟡
     notify_sound = true               # 系統通知帶聲音
     notify_sound_name = "Glass"       # macOS / terminal-notifier sound name
+    notify_sound_events = ["waiting"] # 出聲時機：waiting（首次轉 🔴）/ repeat（重複提醒）/ summary（彙總）；[] = 全不響
     notify_ignore_dnd = false         # terminal-notifier 是否加 -ignoreDnD（穿透勿擾 / Focus）
     notify_backend = "auto"           # auto / terminal-notifier / osascript / notify-send / agent-hooks / none
                                       #   terminal-notifier 被 macOS 擋掉時設 "osascript"
@@ -85,6 +86,10 @@ class Config:
     detect_stop_questions: bool = True
     notify_sound: bool = True
     notify_sound_name: str = "Glass"
+    # 哪些提醒時機要出聲（notify_sound=false 時一律無聲）：
+    #   waiting = 新轉入 🔴 的第一則；repeat = 持續等你時的重複提醒；summary = 合流彙總通知。
+    # 寫 [] = 全部不響；非空但全是不認得的值 → 視為打錯字，退回預設。
+    notify_sound_events: tuple[str, ...] = ("waiting",)
     notify_ignore_dnd: bool = False
     # 通知後端（完整說明見模組 docstring）：
     #   auto = 第一個可用後端（優先支援點擊跳轉的 terminal-notifier）；
@@ -140,6 +145,19 @@ def _as_str_tuple(v: object) -> tuple[str, ...]:
     return ()
 
 
+_SOUND_EVENTS = ("waiting", "repeat", "summary")
+
+
+def _as_sound_events(v: object, default: tuple[str, ...]) -> tuple[str, ...]:
+    """notify_sound_events：只保留合法時機；``[]`` = 全不響；非空但全不合法 → 預設。"""
+    if not isinstance(v, list):
+        return default
+    if not v:
+        return ()
+    kept = tuple(x for x in v if isinstance(x, str) and x in _SOUND_EVENTS)
+    return kept or default
+
+
 def _as_positive_int_tuple(v: object, default: tuple[int, ...]) -> tuple[int, ...]:
     if isinstance(v, list):
         parsed = tuple(x for x in v if isinstance(x, int) and not isinstance(x, bool) and x > 0)
@@ -183,6 +201,7 @@ def load(path: Path | None = None) -> Config:
         notify_sound_name=(
             raw["notify_sound_name"] if isinstance(raw.get("notify_sound_name"), str) else d.notify_sound_name
         ),
+        notify_sound_events=_as_sound_events(raw.get("notify_sound_events"), d.notify_sound_events),
         notify_ignore_dnd=_as_bool(raw.get("notify_ignore_dnd"), d.notify_ignore_dnd),
         notify_repeat_seconds=_as_positive_int_tuple(raw.get("notify_repeat_seconds"), d.notify_repeat_seconds),
         notify_repeat_max=max(0, _as_int(raw.get("notify_repeat_max"), d.notify_repeat_max)),
@@ -257,6 +276,7 @@ _SETTERS: dict[str, Callable[[str], object]] = {
     "detect_stop_questions": _coerce_bool,
     "notify_sound": _coerce_bool,
     "notify_sound_name": str,
+    "notify_sound_events": _coerce_str_list,
     "notify_ignore_dnd": _coerce_bool,
     "notify_backend": str,
     "notify_repeat_seconds": _coerce_int_list,

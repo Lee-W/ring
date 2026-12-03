@@ -167,7 +167,9 @@ remote control 的 kitty 分頁。其他 session 請按 `Enter` 跳過去回。
 
 預設行為：裝了 hook 後，session 從工作中轉成 🔴 等你的**當下**，hook 就地**響鈴 + 發系統通知**——
 **不必開著 RiNG 看板**，關掉終端也照樣 ring 你（通知由事件觸發，不靠輪詢）。
-開著 TUI 時，若它一直停在等你，TUI 還會在 30s / 120s / 300s 各補一次 in-app 響鈴提醒。
+開著 TUI 時，若它一直停在等你，TUI 還會在 30s / 120s / 300s 各補一次 in-app toast 提醒。
+聲音預設只在**首次**轉入等你時響一次（`notify_sound_events = ["waiting"]`）；重複提醒與彙總通知
+預設只出現 toast／文字、不出聲，要響再自己加，見「降低通知干擾」一節。
 （zero-config 測不到「等你」，所以這個需要 hook 模式。）
 
 macOS 上若要點通知後直接跳回 RiNG TUI 並選中那個 session，需要安裝
@@ -193,6 +195,29 @@ notify_also = ["ntfy"]                             # 桌面通知照發，再「
 
 `notify_backend = "ntfy"` 則是只推手機、不發桌面通知。要接 Slack / 自家 bot / IFTTT，
 用 `notify_webhook_url` 走通用 webhook 後端（JSON POST，欄位穩定只加不改）。
+
+### 降低通知干擾
+
+覺得太吵時，由輕到重可以調這幾個（都在 `~/.config/ring/config.toml`，欄位說明見
+[`src/ring/config.py`](https://github.com/Lee-W/ring/blob/main/src/ring/config.py)）：
+
+- `notify_sound_events`：哪些時機出聲。可選 `"waiting"`（首次轉入等你）、`"repeat"`（持續等你時的
+  重複提醒）、`"summary"`（合流彙總）；預設 `["waiting"]`，`[]` 表示全部不響。系統通知與 TUI 響鈴
+  遵守同一套規則，所以開著 TUI 也不會同一次等待響兩次。
+  外部 plugin 後端不認得這個設定，會照舊每則都出聲。
+- `notify_sound = false`：總開關，系統通知與 TUI 響鈴都不響。
+- `notify_sound_name`：換成較輕的音色。
+- `notify_ignore_dnd = false`：讓 macOS 專注模式能擋住 RiNG（設成 `true` 會穿透專注模式）。
+- `notify_debounce_seconds`、`waiting_cooldown_seconds`：合流與冷卻，見下一節與設定清單。
+- `ring quiet 30m`：暫時全域靜音。
+- `ring doctor`：檢查 Claude Code 自己的通知通道是否也在響——有時吵的不是 RiNG。
+
+已知行為：`notify_debounce_seconds` 大於 0 時，同一窗口內較晚轉入等待的 session 會併進彙總通知；
+彙總預設不響，系統通知可用時 TUI 也不響鈴，所以那些 session 不會有聲音。想要聲音就把 `"summary"`
+加進 `notify_sound_events`（彙總通知本身就會帶聲音）。
+
+目前沒有關掉重複提醒的設定：`notify_repeat_seconds = []` 會退回預設值，`notify_repeat_max = 0`
+是「不限次數」。想讓重複提醒安靜，用 `notify_sound_events` 即可。
 
 ### 通知合流與暫時靜音（`notify_debounce_seconds` / `ring quiet`）
 
@@ -426,7 +451,7 @@ RiNG 會優先相信這些欄位；沒有時才退回 event / notification type 
 看板，不發系統通知）。預設後端是 `auto`：有可點擊的 `terminal-notifier` 就優先用它；沒有時
 退回 `osascript`（macOS）或 `notify-send`（Linux）。如果全部不可用，就只保留看板，不讓通知失敗打斷主流程。
 
-- **設定**：`notify_sound`、`notify_sound_name`、`notify_ignore_dnd`、`notify_repeat_seconds`、
+- **設定**：`notify_sound`、`notify_sound_name`、`notify_sound_events`、`notify_ignore_dnd`、`notify_repeat_seconds`、
   `notify_repeat_max`、`notify_backend`、`waiting_cooldown_seconds`、`notify_debounce_seconds`
   都可在 `~/.config/ring/config.toml` 調整。
 - **防翻轉轟炸**：背景 subagent 的權限請求可能讓 session 在等你／工作中之間快速翻轉。
@@ -502,6 +527,7 @@ codex_permission_wait_seconds = 10  # Codex 裸 PermissionRequest 後 hook 靜�
 detect_stop_questions = true    # Stop 結尾是純文字提問時升級成 🔴 等你；false = Stop 一律 🟡
 notify_sound = true              # 系統通知是否播放聲音
 notify_sound_name = "Glass"      # macOS / terminal-notifier sound name
+notify_sound_events = ["waiting"]  # 哪些時機出聲：waiting（首次轉入等你）/ repeat（重複提醒）/ summary（彙總）；[] = 全不響
 notify_ignore_dnd = false        # macOS terminal-notifier 是否穿透勿擾 / Focus
 notify_backend = "auto"          # auto / terminal-notifier / osascript / notify-send / agent-hooks / none
 notify_repeat_seconds = [30, 120, 300]  # 持續等你時，幾秒後重複提醒

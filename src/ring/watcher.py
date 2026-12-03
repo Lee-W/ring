@@ -79,10 +79,17 @@ class WaitingAlertScheduler:
         # 冷卻判斷用。只增不減地跟著 feed() 清理過期條目，避免無界成長。
         self._recently_alerted: dict[str, float] = {}
         self._primed = False
+        self._repeated_ids: frozenset[str] = frozenset()
+
+    @property
+    def repeated_ids(self) -> frozenset[str]:
+        """上一次 ``feed`` 回傳的 due 裡，屬於「重複提醒」（而非首次轉入）的 session id。"""
+        return self._repeated_ids
 
     def feed(self, sessions: list[Session]) -> list[Session]:
         current = {s.session_id: s for s in sessions if s.status is Status.WAITING}
         now = self._now()
+        self._repeated_ids = frozenset()
 
         if not self._primed:
             self._states = {sid: _AlertState(first_seen=now, last_alert=now) for sid in current}
@@ -91,6 +98,7 @@ class WaitingAlertScheduler:
             return []
 
         due: list[Session] = []
+        repeated: set[str] = set()
         next_states: dict[str, _AlertState] = {}
         for sid, session in current.items():
             state = self._states.get(sid)
@@ -109,10 +117,12 @@ class WaitingAlertScheduler:
                 state.last_alert = now
                 state.repeats_sent += 1
                 due.append(session)
+                repeated.add(sid)
                 self._recently_alerted[sid] = now
             next_states[sid] = state
 
         self._states = next_states
+        self._repeated_ids = frozenset(repeated)
         self._prune_recently_alerted(now)
         return due
 
