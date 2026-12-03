@@ -53,6 +53,9 @@ from ring.watcher import WaitingAlertScheduler
 
 _ORDER = (Status.WAITING, Status.WORKING, Status.IDLE, Status.ENDED)
 
+# 快照開始時間的時鐘：必須與檔案 mtime 同源（牆上時鐘），不可換成 ``time.monotonic``。測試可替換。
+_snapshot_clock = time.time
+
 
 def _agent_resume_hint(session_id: str) -> str:
     """背景 agent（無終端可跳）的誠實提示：講清楚沒有畫面可跳，附接回指令。"""
@@ -209,6 +212,8 @@ class RingApp(App[None]):
         self._interval = interval
         self._show_all = show_all
         self._sessions: list[Session] = []
+        # 本輪 ``self._sessions`` 快照開始讀取的時間（見 ``_refresh``、``_withdraw_left_waiting``）。
+        self._snapshot_started_at: float = 0.0
         # 工具欄是否顯示（啟動時依首批 session 決定：全同一個 provider 就省掉）。
         self._show_tool: bool = True
         self._show_terminal: bool = False
@@ -321,6 +326,46 @@ class RingApp(App[None]):
     def _display_name(self, s: Session) -> str:
         """訊息 / 提醒用顯示名：取過名用名字，否則用專案名（與看板專案欄一致）。"""
         return labeled_project(s.project, get_label(s.session_id))
+
+    async def _withdraw_left_waiting(self) -> None:
+        """看到 session 離開等你 → 撤回它的系統通知（hook 沒事件可撤的情況由這裡補：Codex 核可等待、
+        讀取側判定離場）。重複撤回無副作用。
+
+        session 還在快照而且狀態不是 WAITING → 撤；已不在快照 → 只有「沒有來源讀取錯誤」才撤
+        （來源暫時讀取失敗會讓 session 暫時消失，不能當成離開）。
+
+        撤回前（在 thread 裡、``-remove`` 之前）再讀一次該 session 的 hook row：快照是本輪開頭的，
+        期間 hook 可能已把它轉回 waiting 並發了新通知。只有 row 是 waiting **而且**在本輪快照開始
+        之後才寫入時不撤（見 ``row_waiting_since``）；row 停在 waiting 但寫入早於快照（等待中死掉、
+        被看板判定離場，row 檔不會被改）照快照撤。
+        Codex 核可等待在 row 裡記成 working（讀取側才升成 🔴），這一步擋不到它，維持依快照撤回。
+        """
+        left = self._alerts.left_ids
+        if not left:
+            return
+        try:
+            from ring.sources import source_errors
+
+            present = {s.session_id: s for s in self._sessions}
+            errors = bool(source_errors())
+            ids = sorted(
+                sid
+                for sid in left
+                if (sid in present and present[sid].status is not Status.WAITING) or (sid not in present and not errors)
+            )
+            if ids:
+                await asyncio.to_thread(self._withdraw_unless_waiting_again, ids, self._snapshot_started_at)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _withdraw_unless_waiting_again(ids: list[str], since: float) -> None:
+        from ring.hook import row_waiting_since
+        from ring.notify import withdraw_waiting
+
+        keep = [sid for sid in ids if not row_waiting_since(sid, since)]
+        if keep:
+            withdraw_waiting(keep)
 
     @staticmethod
     def _should_bell(alerts: list[Session], repeated: frozenset[str]) -> bool:
@@ -486,7 +531,11 @@ class RingApp(App[None]):
 
     async def _refresh(self) -> None:
         try:
+            # 撤回前判斷 row 是否在快照之後才轉回 waiting 的基準；必須在 board() 開始讀之前取：
+            # 讀取期間才落地的 row 寫入，mtime 一定晚於這個時間。與 row 檔 mtime 同為牆上時鐘。
+            started_at = _snapshot_clock()
             sessions, pids, labels = await asyncio.to_thread(self._collect_snapshot, self._show_all)
+            self._snapshot_started_at = started_at
             self._sessions = sessions
             self._apply_permission_acks()
             self._render_snapshot(pids, labels)
@@ -494,6 +543,7 @@ class RingApp(App[None]):
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(flush_if_due, current_sessions=[replace(s) for s in self._sessions])
             await self._ring_on_waiting_alerts(self._alerts.feed(self._sessions))
+            await self._withdraw_left_waiting()
             self.sub_title = _header(len(self._sessions), pids) + self._quiet_badge()
             await self._poll_focus_request()
         except Exception as exc:

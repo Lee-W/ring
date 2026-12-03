@@ -260,3 +260,26 @@ class TestRepeatedIds:
         clock[0] = 32.0
         assert sch.feed(waiting) == []
         assert sch.repeated_ids == frozenset()
+
+
+class TestLeftIds:
+    def test_empty_after_prime(self) -> None:
+        sch = WaitingAlertScheduler()
+        sch.feed([_s("a", Status.WAITING)])
+        assert sch.left_ids == frozenset()
+
+    def test_waiting_to_working_is_left(self) -> None:
+        sch = WaitingAlertScheduler()
+        sch.feed([_s("a", Status.WAITING)])  # prime
+        sch.feed([_s("a", Status.WAITING)])
+        assert sch.left_ids == frozenset()  # 持續 waiting 不算離開
+        sch.feed([_s("a", Status.WORKING)])
+        assert sch.left_ids == frozenset({"a"})
+        sch.feed([_s("a", Status.WORKING)])
+        assert sch.left_ids == frozenset()  # 只在離開的那一輪出現
+
+    def test_vanished_from_snapshot_is_left(self) -> None:
+        sch = WaitingAlertScheduler()
+        sch.feed([_s("a", Status.WAITING)])
+        sch.feed([])
+        assert sch.left_ids == frozenset({"a"})

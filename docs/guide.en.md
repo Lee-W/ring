@@ -193,6 +193,20 @@ Without it, RiNG falls back to macOS text notifications without click-to-focus.
 Notification sound, repeat timing, and backend selection are configurable; notification backends
 are also pluggable via the `Notifier` extension point.
 
+**Automatic clean-up** (terminal-notifier backend): each session keeps at most one notification in
+Notification Center, and a new one for the same session replaces the previous one instead of stacking.
+When the session is answered (leaves waiting) or ends, the hook withdraws that notification. While a
+TUI is open, it also withdraws for Codex approval waits and for sessions the board decides have left.
+The osascript and notify-send backends do not support grouping or withdrawal, so their notifications
+pile up as before. Known limitations:
+
+- The coalesced summary notification (`ring:summary`) is not withdrawn automatically; the next summary replaces it.
+- A Codex approval-wait notification is only withdrawn while the TUI is open.
+- After a background job changes its session id, the notification under the old id is not withdrawn.
+- A wait longer than `active_window_seconds` (default 6 hours) counts as left in the TUI and is withdrawn.
+- If a session returns to waiting within `waiting_cooldown_seconds` after a withdrawal, no new
+  notification is sent (the cooldown semantics are unchanged).
+
 #### Push To Your Phone (ntfy / webhook)
 
 Desktop notifications do not help when you are away from the desk. Point RiNG at an

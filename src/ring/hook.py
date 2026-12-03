@@ -253,7 +253,10 @@ def _record_session_state(data: dict[str, Any], selected_provider: str) -> None:
     path = RING_REGISTRY / f"{quote(event.session_id, safe=':')}.json"
     try:
         with _session_state_lock(path):
+            before_status = _row_status(path)
             notification = _update_session_state(path, event, data, adapter.process_names)
+            # 檔被刪（SessionEnd）時讀到 {}，視為非等你。
+            after_status = _row_status(path)
     except OSError:
         return
     try:
@@ -265,6 +268,56 @@ def _record_session_state(data: dict[str, Any], selected_provider: str) -> None:
     # 系統通知可能等待外部程序，不可持鎖阻擋後續解除等待的 hook。
     if notification is not None:
         _ring_waiting_now(*notification)
+    if before_status == Status.WAITING.value and after_status != Status.WAITING.value:
+        _withdraw_if_still_not_waiting(path, event.session_id)
+
+
+# row 檔 mtime 與 ``time.time()`` 同為牆上時鐘；APFS 是奈秒解析度，這段寬限只為粗解析度檔案系統
+# （HFS+ 為 1 秒）把 mtime 往下截斷的情況。寬限只會讓判斷偏向「不撤」。
+_REWAIT_MTIME_SLACK = 1.0
+
+
+def row_waiting_since(session_id: str, since: float) -> bool:
+    """這個 session 的 hook row 是不是 waiting，而且是在 ``since``（epoch 秒）之後才寫的。
+
+    TUI 撤回通知前的最後確認（唯讀、只讀自己的 row 檔，不做 discovery）。TUI 依本輪快照決定撤回，
+    ``since`` 是快照開始讀取之前的時間；row 在那之後被 hook 重寫且仍是 waiting，代表 session
+    還活著、還在等（可能剛發了新通知），不能撤。row 停在 waiting、但最後一次寫入早於快照
+    （session 等待中死掉、被看板判定離場——讀取側只改記憶體裡的 status，不動 row 檔），
+    就照快照撤。
+
+    時間取 row 檔 mtime 而不是 row 內的 ``last_active``：hook 在寫檔前很早就取了 ``now``，
+    中間還要查 process、讀 transcript，``last_active`` 可能早於快照、檔案卻在快照讀過之後才落地。
+    mtime 與內容從同一個開啟的檔取得（寫入端是 temp＋rename，同一個 inode 的內容與 mtime 一致）。
+    """
+    path = RING_REGISTRY / f"{quote(session_id, safe=':')}.json"
+    try:
+        with path.open(encoding="utf-8") as fh:
+            mtime = os.fstat(fh.fileno()).st_mtime
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict) or data.get("status") != Status.WAITING.value:
+        return False
+    return mtime >= since - _REWAIT_MTIME_SLACK
+
+
+def _withdraw_if_still_not_waiting(path: Path, session_id: str) -> None:
+    """離開等你 → 撤回該 session 在通知中心的通知。
+
+    撤回（會跑外部程式）放在鎖外，理由同 ``_ring_waiting_now``。發送前再讀一次 row：
+    另一個 hook 可能在鎖放開後又把它轉回 🔴 並發了新通知，這時撤回會撤掉新通知，所以
+    仍是 waiting 就不撤（只縮小競態窗口，不能完全排除）。只讀本 session 自己的 row 檔，
+    不做 discovery。失敗安靜吞掉。
+    """
+    if _row_status(path) == Status.WAITING.value:
+        return
+    try:
+        from ring.notify import withdraw_waiting
+
+        withdraw_waiting([session_id])
+    except Exception:
+        pass
 
 
 def _apply_subagent_stop(
@@ -588,6 +641,19 @@ def _maybe_flag_trailing_question(event: NormalizedHookEvent, data: dict[str, An
 
 def _previous_row(path: Path) -> dict[str, Any]:
     """讀 registry 檔目前的內容（給轉換偵測與通知冷卻用）；沒檔 / 壞檔回空 dict。"""
+    return _read_row(path)
+
+
+def _row_status(path: Path) -> object:
+    """讀 row 目前的 status（撤回通知用）；沒檔 / 壞檔回 None。
+
+    刻意不經 ``_previous_row``：那是「更新前讀到已提交的前一筆」的觀測點（併發測試靠它驗證），
+    撤回判斷的額外讀取不該混進去。
+    """
+    return _read_row(path).get("status")
+
+
+def _read_row(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text())
         return data if isinstance(data, dict) else {}

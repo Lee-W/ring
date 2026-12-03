@@ -18,6 +18,8 @@ def _silence_notifications(monkeypatch: pytest.MonkeyPatch) -> None:
     """TUI 不再自己發系統通知（改由 ring hook 在事件當下發），但 _ring_on_waiting_alerts
     仍會響 in-app 鈴。測試時把 RingApp.bell 擋掉，保持 hermetic、不吵。"""
     monkeypatch.setattr(tui.RingApp, "bell", lambda self: None, raising=False)
+    # 撤回通知會真的跑 terminal-notifier -remove；要驗證呼叫的測試自己再 patch。
+    monkeypatch.setattr("ring.notify.withdraw_waiting", lambda ids: None)
 
 
 @pytest.fixture(autouse=True)
@@ -1468,3 +1470,139 @@ async def test_codex_repeat_passes_repeat_occasion(monkeypatch: pytest.MonkeyPat
     codex_again = _alert("c2", provider="codex")
     _, sent = await _bells_for(monkeypatch, [codex_first, codex_again], repeated=frozenset({"c2"}), system_active=True)
     assert sorted((o, [s.session_id for s in ss]) for ss, o in sent) == [("repeat", ["c2"]), ("waiting", ["c1"])]
+
+
+# ---------------------------------------------------------------------------
+# 離開等你 → TUI 撤回通知
+# ---------------------------------------------------------------------------
+
+
+# 快照開始時間（注入，不靠真實時鐘與 sleep 製造先後）。
+_SNAP_AT = 1_000_000_000.0
+
+
+def _write_row(registry: Path, status: str, mtime: float) -> None:
+    import json
+    import os
+
+    path = registry / "a.json"
+    path.write_text(json.dumps({"session_id": "a", "status": status}))
+    os.utime(path, (mtime, mtime))
+
+
+async def _withdraw_calls(
+    monkeypatch: pytest.MonkeyPatch,
+    registry: Path,
+    after: list[Session],
+    *,
+    errors: dict[str, str],
+    row_status: str = "waiting",
+    row_rewritten_after_snapshot: bool = False,
+    clock_advances_during_board: bool = False,
+) -> list[list[str]]:
+    """上一輪快照 a 在等你，這一輪快照換成 ``after``，回傳撤回呼叫。
+
+    預設的 hook row 貼近現場：row 停在 waiting、最後寫入早於快照（session 等待中離場時，
+    讀取側不改 row 檔）。``row_rewritten_after_snapshot`` 模擬 hook 在第二輪 ``board()``
+    讀取期間才重寫 row（mtime 晚於快照開始時間）。``clock_advances_during_board`` 讓時鐘在
+    該次 ``board()`` 寫完 row 之後前進到 row mtime 之後，用來區分「快照前取時間」與「快照後取時間」。
+    """
+    import ring.hook as hook
+
+    monkeypatch.setattr(hook, "RING_REGISTRY", registry)
+    board_wrote_row = [False]
+    monkeypatch.setattr(
+        tui,
+        "_snapshot_clock",
+        lambda: _SNAP_AT + 10 if clock_advances_during_board and board_wrote_row[0] else _SNAP_AT,
+    )
+    if not row_rewritten_after_snapshot:
+        _write_row(registry, row_status, _SNAP_AT - 3600)
+    state = {"sessions": [Session("a", "/x/p", Status.WAITING, 0.0, "-", "hook")]}
+
+    def fake_board(show_all: bool) -> list[Session]:
+        if state["sessions"] is after and row_rewritten_after_snapshot:
+            _write_row(registry, row_status, _SNAP_AT + 5)
+            board_wrote_row[0] = True
+        return state["sessions"]
+
+    monkeypatch.setattr(tui, "board", fake_board)
+    monkeypatch.setattr(tui, "running_agent_pids", lambda: [1])
+    monkeypatch.setattr("ring.sources.source_errors", lambda: errors)
+    calls: list[list[str]] = []
+    monkeypatch.setattr("ring.notify.withdraw_waiting", lambda ids: calls.append(list(ids)))
+    app = tui.RingApp(lang="en")
+    async with app.run_test():
+        await app.workers.wait_for_complete()
+        state["sessions"] = after
+        app._reload()
+        await app.workers.wait_for_complete()
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_waiting_to_working_withdraws(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls = await _withdraw_calls(
+        monkeypatch, tmp_path, [Session("a", "/x/p", Status.WORKING, 0.0, "-", "hook")], errors={}
+    )
+    assert calls == [["a"]]
+
+
+@pytest.mark.asyncio
+async def test_vanished_with_stale_waiting_row_withdraws(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """session 等待中消失（row 停在 waiting、寫入早於快照）、沒有來源讀取錯誤 → 撤。"""
+    assert await _withdraw_calls(monkeypatch, tmp_path, [], errors={}) == [["a"]]
+
+
+@pytest.mark.asyncio
+async def test_vanished_with_source_error_does_not_withdraw(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    assert await _withdraw_calls(monkeypatch, tmp_path, [], errors={"claude": "boom"}) == []
+
+
+@pytest.mark.asyncio
+async def test_snapshot_ended_with_stale_waiting_row_withdraws(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """看板判定離場（PID 死掉等，只改記憶體裡的 status），row 檔仍停在等待當時的 waiting → 撤。"""
+    calls = await _withdraw_calls(
+        monkeypatch, tmp_path, [Session("a", "/x/p", Status.ENDED, 0.0, "-", "hook")], errors={}
+    )
+    assert calls == [["a"]]
+
+
+@pytest.mark.asyncio
+async def test_row_rewaited_after_snapshot_does_not_withdraw(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """快照顯示 WORKING，但 hook 在快照開始之後又把 row 寫回 waiting（發了新通知）→ 不撤。"""
+    calls = await _withdraw_calls(
+        monkeypatch,
+        tmp_path,
+        [Session("a", "/x/p", Status.WORKING, 0.0, "-", "hook")],
+        errors={},
+        row_rewritten_after_snapshot=True,
+    )
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_snapshot_time_is_taken_before_board_reads(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """快照開始時間必須在 ``board()`` 讀取之前取：讀取期間落地的 waiting row（mtime SNAP+5）要算成
+    快照之後的寫入而不撤；若在讀完才取時間（時鐘已到 SNAP+10），會把它當舊 row 誤撤。"""
+    calls = await _withdraw_calls(
+        monkeypatch,
+        tmp_path,
+        [Session("a", "/x/p", Status.WORKING, 0.0, "-", "hook")],
+        errors={},
+        row_rewritten_after_snapshot=True,
+        clock_advances_during_board=True,
+    )
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_snapshot_working_and_row_working_withdraws(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    calls = await _withdraw_calls(
+        monkeypatch,
+        tmp_path,
+        [Session("a", "/x/p", Status.WORKING, 0.0, "-", "hook")],
+        errors={},
+        row_status="working",
+    )
+    assert calls == [["a"]]

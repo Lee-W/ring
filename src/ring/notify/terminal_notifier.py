@@ -32,6 +32,19 @@ def _ring_focus_command(session_id: str) -> str:
     return f"{shlex.quote(_ring_executable())} focus {shlex.quote(session_id)}"
 
 
+_SUMMARY_GROUP = "ring:summary"
+
+
+def notification_group(session: Session) -> str:
+    """通知分組 id：每個 session 在通知中心最多留一則（後來的取代前一則）。
+
+    彙總通知借用某個真實 session 的 id 當點擊目標，但不能共用該 session 的分組，否則彙總會
+    蓋掉那個 session 自己的通知，且該 session 離開等你時彙總也會被撤掉；所以固定走
+    ``ring:summary``。
+    """
+    return _SUMMARY_GROUP if session.is_summary else f"ring:{session.session_id}"
+
+
 class TerminalNotifierNotifier(CommandNotifier):
     name = "terminal-notifier"
 
@@ -50,6 +63,8 @@ class TerminalNotifierNotifier(CommandNotifier):
                 notify_message(s),
                 "-execute",
                 _ring_focus_command(s.session_id),
+                "-group",
+                notification_group(s),
             ]
             if wants_sound(s, cfg):
                 cmd.extend(["-sound", cfg.notify_sound_name or "default"])
@@ -57,6 +72,12 @@ class TerminalNotifierNotifier(CommandNotifier):
                 cmd.append("-ignoreDnD")
             with contextlib.suppress(Exception):
                 subprocess.run(cmd, capture_output=True, timeout=10)
+
+    def withdraw(self, session_ids: list[str]) -> None:
+        """撤回這些 session 的通知（``terminal-notifier -remove <group>``）；冪等，失敗吞掉。"""
+        for sid in session_ids:
+            with contextlib.suppress(Exception):
+                subprocess.run(["terminal-notifier", "-remove", f"ring:{sid}"], capture_output=True, timeout=3)
 
 
 notifier = TerminalNotifierNotifier()

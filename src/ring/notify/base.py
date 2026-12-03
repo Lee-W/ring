@@ -6,7 +6,7 @@ core 只透過 ``Notifier`` 介面跟具體平台溝通；要支援新平台＝�
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from ring.config import Config, get_config
 from ring.i18n import gettext as _
@@ -29,6 +29,18 @@ class Notifier(Protocol):
 
     def send(self, sessions: list[Session]) -> None:
         """逐 session 各發一則通知；失敗安靜吞掉。"""
+        ...
+
+
+@runtime_checkable
+class SupportsWithdraw(Protocol):
+    """可選能力：撤回已送達的通知（目前只有 terminal-notifier 的 ``-group`` / ``-remove`` 做得到）。
+
+    獨立於 ``Notifier`` 之外，外部 notifier 不必改；不實作的後端撤回時自然什麼都不做。
+    """
+
+    def withdraw(self, session_ids: list[str]) -> None:
+        """撤回這些 session 各自在通知中心的那一則；失敗安靜吞。"""
         ...
 
 
