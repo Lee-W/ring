@@ -11,7 +11,7 @@ import pytest
 
 import ring.notify_queue as notify_queue
 from ring.config import Config
-from ring.notify import notify_summary, notify_waiting
+from ring.notify import notify_summary, notify_waiting, withdraw_waiting
 from ring.notify.base import is_summary_session
 from ring.registry import Session, Status
 
@@ -874,3 +874,70 @@ class TestSoundOccasions:
             mock_marker.exists.return_value = True
             notify_waiting([_s("a")], occasion="repeat")
         assert "sound name" not in mock_osa.call_args[0][0]
+
+
+class TestGroupAndWithdraw:
+    def _tn_args(self, session: Session, *, summary: bool = False) -> list[str]:
+        with (
+            patch("shutil.which", return_value="/usr/local/bin/terminal-notifier"),
+            patch("subprocess.run") as mock_run,
+        ):
+            mock_run.return_value = MagicMock(returncode=0)
+            if summary:
+                notify_summary(2, session)
+            else:
+                notify_waiting([session])
+        args: list[str] = mock_run.call_args[0][0]
+        return args
+
+    def test_group_per_session(self) -> None:
+        args = self._tn_args(_s("s1"))
+        assert args[args.index("-group") + 1] == "ring:s1"
+
+    def test_summary_uses_fixed_group(self) -> None:
+        args = self._tn_args(_s("s1"), summary=True)
+        assert args[args.index("-group") + 1] == "ring:summary"
+
+    def test_withdraw_runs_remove_per_id_argv_verbatim(self) -> None:
+        with (
+            patch("shutil.which", return_value="/usr/local/bin/terminal-notifier"),
+            patch("subprocess.run") as mock_run,
+        ):
+            withdraw_waiting(["s1", "codex:t 1"])
+        assert [c[0][0] for c in mock_run.call_args_list] == [
+            ["terminal-notifier", "-remove", "ring:s1"],
+            ["terminal-notifier", "-remove", "ring:codex:t 1"],
+        ]
+
+    def test_withdraw_twice_does_not_raise(self) -> None:
+        with (
+            patch("shutil.which", return_value="/usr/local/bin/terminal-notifier"),
+            patch("subprocess.run", return_value=MagicMock(returncode=0)),
+        ):
+            withdraw_waiting(["s1"])
+            withdraw_waiting(["s1"])
+
+    def test_withdraw_noop_for_osascript_none_and_empty(self) -> None:
+        with patch("shutil.which", side_effect=_which_only("osascript")), patch("subprocess.run") as mock_run:
+            withdraw_waiting(["s1"])
+        with (
+            patch("shutil.which", return_value="/usr/local/bin/terminal-notifier"),
+            patch("ring.notify.get_config", return_value=Config(notify_backend="none")),
+            patch("subprocess.run") as mock_run_none,
+        ):
+            withdraw_waiting(["s1"])
+        with (
+            patch("shutil.which", return_value="/usr/local/bin/terminal-notifier"),
+            patch("subprocess.run") as mock_run_empty,
+        ):
+            withdraw_waiting([])
+        assert mock_run.call_count == mock_run_none.call_count == mock_run_empty.call_count == 0
+
+    def test_withdraw_swallows_timeout(self) -> None:
+        import subprocess
+
+        with (
+            patch("shutil.which", return_value="/usr/local/bin/terminal-notifier"),
+            patch("subprocess.run", side_effect=subprocess.TimeoutExpired("terminal-notifier", 3)),
+        ):
+            withdraw_waiting(["s1"])

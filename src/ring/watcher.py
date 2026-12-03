@@ -80,6 +80,12 @@ class WaitingAlertScheduler:
         self._recently_alerted: dict[str, float] = {}
         self._primed = False
         self._repeated_ids: frozenset[str] = frozenset()
+        self._left_ids: frozenset[str] = frozenset()
+
+    @property
+    def left_ids(self) -> frozenset[str]:
+        """上一次 ``feed`` 裡「上一輪還在等你、這一輪不在等你了」的 session id（用來撤回通知）。"""
+        return self._left_ids
 
     @property
     def repeated_ids(self) -> frozenset[str]:
@@ -90,6 +96,7 @@ class WaitingAlertScheduler:
         current = {s.session_id: s for s in sessions if s.status is Status.WAITING}
         now = self._now()
         self._repeated_ids = frozenset()
+        self._left_ids = frozenset()
 
         if not self._primed:
             self._states = {sid: _AlertState(first_seen=now, last_alert=now) for sid in current}
@@ -97,6 +104,7 @@ class WaitingAlertScheduler:
             self._primed = True
             return []
 
+        self._left_ids = frozenset(self._states) - frozenset(current)
         due: list[Session] = []
         repeated: set[str] = set()
         next_states: dict[str, _AlertState] = {}

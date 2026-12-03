@@ -25,7 +25,7 @@ from pathlib import Path
 from ring.config import get_config
 from ring.i18n import gettext as _
 from ring.i18n import ngettext
-from ring.notify.base import Notifier
+from ring.notify.base import Notifier, SupportsWithdraw
 from ring.notify.notify_send import notifier as _notify_send
 from ring.notify.ntfy import notifier as _ntfy
 from ring.notify.osascript_notifier import notifier as _osascript
@@ -148,6 +148,24 @@ def notify_waiting(sessions: list[Session], *, occasion: str = "waiting") -> str
     if backend == "auto" and not notifier.supports_click() and sys.platform == "darwin":
         return _maybe_show_install_hint()
     return None
+
+
+def withdraw_waiting(session_ids: list[str]) -> None:
+    """撤回這些 session 在通知中心的通知（離開等你時呼叫）。
+
+    只有實作了 ``SupportsWithdraw`` 的後端做事，其餘（osascript、notify-send、外部 plugin）
+    降級成什麼都不做；``notify_also`` 的 ntfy／webhook 沒有撤回能力。撤回舊通知不算發通知，
+    所以不看 quiet 也不看 debounce。失敗安靜吞掉。
+    """
+    if not session_ids:
+        return
+    backend = get_config().notify_backend
+    if backend == "none":
+        return
+    notifier = _select_notifier(backend)
+    if isinstance(notifier, SupportsWithdraw):
+        with contextlib.suppress(Exception):
+            notifier.withdraw(session_ids)
 
 
 def notify_summary(count: int, sample_session: Session) -> None:

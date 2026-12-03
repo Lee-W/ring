@@ -2716,3 +2716,79 @@ def test_codex_hook_keeps_previous_pid_when_ps_args_unavailable(
     data = _run_codex_stop_with_previous_pid(monkeypatch, tmp_path, None)
 
     assert data["agent_pid"] == 44108
+
+
+# ---------------------------------------------------------------------------
+# 離開等你 → 撤回通知
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def withdrawn(monkeypatch: pytest.MonkeyPatch, hook_registry: Path) -> list[list[str]]:
+    calls: list[list[str]] = []
+    monkeypatch.setattr("ring.notify.withdraw_waiting", lambda ids: calls.append(list(ids)))
+    return calls
+
+
+def _hook_event(name: str, **extra: Any) -> None:
+    payload = {"session_id": "s1", "cwd": "/work/app", "hook_event_name": name, **extra}
+    hook._record_session_state(payload, "claude-code")
+
+
+def _go_waiting() -> None:
+    _hook_event("Notification", notification_type="permission_prompt", message="approve?")
+
+
+@pytest.mark.parametrize("event_name", ["PostToolUse", "UserPromptSubmit", "SessionEnd"])
+def test_leaving_waiting_withdraws_notification(withdrawn: list[list[str]], event_name: str) -> None:
+    _go_waiting()
+    assert withdrawn == []
+    _hook_event(event_name)
+    assert withdrawn == [["s1"]]
+
+
+def test_idle_prompt_keeps_waiting_and_does_not_withdraw(withdrawn: list[list[str]]) -> None:
+    _go_waiting()
+    _hook_event("Notification", notification_type="idle_prompt")
+    assert withdrawn == []
+
+
+def test_working_to_working_does_not_withdraw(withdrawn: list[list[str]]) -> None:
+    _hook_event("UserPromptSubmit")
+    _hook_event("PostToolUse")
+    assert withdrawn == []
+
+
+def test_first_event_waiting_does_not_withdraw(withdrawn: list[list[str]]) -> None:
+    _go_waiting()
+    assert withdrawn == []
+
+
+def test_other_owner_still_waiting_does_not_withdraw(hook_registry: Path, withdrawn: list[list[str]]) -> None:
+    for agent in ("a", "b"):
+        _hook_event("PermissionRequest", requires_action=True, agent_id=agent)
+    _hook_event("SessionEnd", agent_id="a")
+    row = json.loads((hook_registry / "s1.json").read_text())
+    assert row["status"] == "waiting"
+    assert withdrawn == []
+
+
+def test_withdraw_skipped_when_row_is_waiting_again_before_send(
+    monkeypatch: pytest.MonkeyPatch, hook_registry: Path, withdrawn: list[list[str]]
+) -> None:
+    """鎖放開後另一個 hook 又把它轉回 waiting（並發了新通知）→ 撤回前再查一次，不撤。"""
+    _go_waiting()
+    waiting_row = (hook_registry / "s1.json").read_text()
+    real_row_status = hook._row_status
+    reads = {"n": 0}
+
+    def flaky_row_status(path: Path) -> object:
+        reads["n"] += 1
+        if reads["n"] == 3:  # 第 3 次讀＝撤回前的再確認
+            return json.loads(waiting_row)["status"]
+        return real_row_status(path)
+
+    monkeypatch.setattr(hook, "_row_status", flaky_row_status)
+    _hook_event("PostToolUse")
+    assert reads["n"] == 3
+    assert withdrawn == []

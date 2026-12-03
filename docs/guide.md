@@ -183,6 +183,17 @@ brew install terminal-notifier
 通知聲音、重複提醒時間、後端選擇都能在 config 裡調整；通知後端也是可插拔的，見後面的
 `Notifier` 擴充說明。
 
+**通知自動清除**（使用 terminal-notifier 時）：每個 session 在通知中心最多只留一則，同一個
+session 再次通知會取代前一則，不會疊加；session 回應後（離開等你）或結束時，hook 會自動撤回那一則。
+開著 TUI 時，Codex 核可等待與被看板判定離場的 session 也會由 TUI 補撤。osascript 與
+notify-send 後端不支援分組與撤回，通知會照舊堆積。已知限制：
+
+- 合流彙總通知（`ring:summary`）不會自動撤回，只會被下一則彙總取代。
+- Codex 核可等待的通知要開著 TUI 才會撤回。
+- 背景 job 換 session id 後，舊 id 的通知不會撤回。
+- 等待超過 `active_window_seconds`（預設 6 小時）被 TUI 視為離開時，通知會被撤回。
+- 撤回後若 session 在 `waiting_cooldown_seconds` 內又轉回等你，不會補發通知（維持冷卻語意）。
+
 #### 推到手機（ntfy / webhook）
 
 人不在座位時，桌面通知等於沒響。設定 [ntfy](https://ntfy.sh) topic URL 就能推到手機：
