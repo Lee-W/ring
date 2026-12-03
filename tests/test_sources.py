@@ -274,6 +274,35 @@ def test_foreground_scan_only_resolves_foreground_wait(row_updated_at: float) ->
     assert current.waiting_requests == (foreground, background)
 
 
+@pytest.mark.parametrize(
+    ("hook_tty", "scan_tty", "expected_tty"),
+    [
+        pytest.param(None, "/dev/ttys001", "/dev/ttys001", id="missing-hook-tty"),
+        pytest.param("/dev/ttys002", "/dev/ttys001", "/dev/ttys002", id="existing-hook-tty"),
+        pytest.param(None, None, None, id="ambiguous-scan-tty"),
+    ],
+)
+def test_codex_discovery_fills_missing_hook_tty(
+    monkeypatch: pytest.MonkeyPatch, hook_tty: str | None, scan_tty: str | None, expected_tty: str | None
+) -> None:
+    hook_session = Session(
+        "codex:same-id", "/work/app", Status.WAITING, 100.0, "permission", "hook", tty=hook_tty, provider="codex"
+    )
+    scan_session = Session(
+        "codex:same-id", "/work/app", Status.IDLE, 90.0, "scan", "codex", tty=scan_tty, provider="codex"
+    )
+    monkeypatch.setattr(
+        sources,
+        "_SOURCES",
+        [_StaticSource("hook", [hook_session]), _StaticSource("codex", [scan_session])],
+    )
+    monkeypatch.setattr("ring.tmux_scan._tmux_targets", lambda: {})
+
+    result = sources.discover_sessions()
+
+    assert [(s.source, s.status, s.tty) for s in result] == [("hook", Status.WAITING, expected_tty)]
+
+
 def test_older_scan_does_not_clear_hook_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
     hook_session = Session("same-id", "/work/app", Status.WAITING, 100.0, "permission", "hook", provider="claude-code")
     scan_session = Session("same-id", "/work/app", Status.IDLE, 90.0, "older", "scan", provider="claude-code")
