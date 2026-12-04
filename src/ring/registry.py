@@ -43,6 +43,7 @@ from ring.ps_parse import (
     _arg_session_id,
     _is_claude_background_process,
     _is_codex_internal_process,
+    _is_ide_extension_claude_args,
     _normalize_tty,
     _parse_ps_claude_lines,
     _parse_ps_codex_lines,
@@ -570,6 +571,21 @@ def _claude_tty_map() -> dict[int, str] | None:
     if snapshot is None:
         return None
     return {pid: tty for pid, tty, _args, _is_bg_host in _parse_ps_claude_lines(snapshot)}
+
+
+def _ide_extension_claude_pids() -> set[int] | None:
+    """目前活著、由 IDE extension 啟動的 Claude 行程 pid（#38）；ps 掃描失敗回 ``None``（未知）。
+
+    排除 daemon／bg-spare／``--bg-pty-host`` 承載者，讓背景 job 的承載 session 不會借這條路復活。
+    """
+    snapshot = _ps_claude_snapshot()
+    if snapshot is None:
+        return None
+    return {
+        pid
+        for pid, _tty, args, is_bg_host in _parse_ps_claude_lines(snapshot)
+        if not is_bg_host and not _is_claude_background_process(args) and _is_ide_extension_claude_args(args)
+    }
 
 
 def running_claude_pids() -> list[int] | None:
@@ -1183,6 +1199,17 @@ def _hook_sessions(
     if not RING_REGISTRY.is_dir():
         return []
     out: list[Session] = []
+    ide_pids_memo: list[set[int] | None] = []
+
+    def _bound_to_live_ide_extension(agent_pid: int | None) -> bool:
+        # 只有裸 SessionStart 判定要用到；整個 discovery 最多問一次 ps（lazy），ps 失敗＝不豁免。
+        if agent_pid is None:
+            return False
+        if not ide_pids_memo:
+            ide_pids_memo.append(_ide_extension_claude_pids())
+        pids = ide_pids_memo[0]
+        return pids is not None and agent_pid in pids
+
     for f in RING_REGISTRY.glob("*.json"):
         try:
             data = json.loads(f.read_text())
@@ -1247,7 +1274,7 @@ def _hook_sessions(
                 row.tty or "",
                 str(data.get("last_event", "")),
                 time.time() - row.last_active,
-            ):
+            ) and not _bound_to_live_ide_extension(row.agent_pid):
                 # 背景 job／agent 的承載 session：只報到、不做事、沒有終端。判離場後
                 # 預設收起（`--all` / TUI 的 a 仍查得到），它真的動起來時會自己回來。
                 row.status = Status.ENDED
