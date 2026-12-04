@@ -1306,6 +1306,11 @@ def _hook_sessions(
     #      「真的偵測到零個 live process」——未知時完全不動這個 provider 底下任何一筆
     #      row 的狀態，保留既有狀態，避免單次系統瞬間卡頓（ps timeout）把整版 session
     #      誤判 ENDED（見 ring-vanishing-sessions 診斷）。
+    #   6. 但「未知」只保護活躍窗（``ACTIVE_WINDOW_SECONDS``）內的 row：因 5（掃描未知）或
+    #      祖先目錄而沒有正向存活證據、卻已超過活躍窗的 WAITING row 一律判 ENDED，否則
+    #      陳年 row 會在每次掃描失敗時被當成「新轉入等你」重送通知。有 PID 或同 cwd 計數
+    #      證實存活的 row 不受影響。
+    unverified: set[str] = set()
     if out:
         proc_counts: dict[tuple[str, str], int] = {}
         proc_ttys: dict[tuple[str, str], set[str]] = {}
@@ -1371,9 +1376,11 @@ def _hook_sessions(
 
         for key, rows in rows_by_key.items():
             pk, row_cwd = key
-            if pk in unknown_providers:
-                continue  # 這輪掃描失敗，未知不等於離場，保留既有狀態
             fallback_rows = [s for s in rows if s.session_id not in pid_resolved]
+            if pk in unknown_providers:
+                # 這輪掃描失敗，未知不等於離場，保留既有狀態（陳年者由底下的閘門處理）
+                unverified.update(s.session_id for s in fallback_rows)
+                continue
             if not fallback_rows:
                 continue
             live_n = proc_counts.get(key, 0)
@@ -1384,6 +1391,7 @@ def _hook_sessions(
                     # live proc。祖先目錄有活 process 時保守判定「還活著」，不殺，避免把正常
                     # cd 進子目錄的 session 誤判 ENDED（見
                     # test_hook_sessions_keeps_live_session_when_cwd_moved_to_subdir）。
+                    unverified.update(s.session_id for s in fallback_rows)
                     continue
                 for s in fallback_rows:
                     s.status = Status.ENDED
@@ -1407,4 +1415,13 @@ def _hook_sessions(
                 remaining.sort(key=lambda s: s.last_active, reverse=True)
                 for s in remaining[available:]:
                     s.status = Status.ENDED
+    if unverified:
+        now = time.time()
+        for s in out:
+            if (
+                s.status is Status.WAITING
+                and s.session_id in unverified
+                and now - max(s.last_active, s.heartbeat_at) > ACTIVE_WINDOW_SECONDS
+            ):
+                s.status = Status.ENDED
     return out

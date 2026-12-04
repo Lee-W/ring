@@ -203,7 +203,7 @@ pile up as before. Known limitations:
 - The coalesced summary notification (`ring:summary`) is not withdrawn automatically; the next summary replaces it.
 - A Codex approval-wait notification is only withdrawn while the TUI is open.
 - After a background job changes its session id, the notification under the old id is not withdrawn.
-- A wait longer than `active_window_seconds` (default 6 hours) counts as left in the TUI and is withdrawn.
+- A wait longer than `active_window_seconds` (default 6 hours), when this scan cannot confirm by PID or a same-directory process that the session is still there, counts as left and the notification is withdrawn; no new notification is sent for such a stale session either.
 - If a session returns to waiting within `waiting_cooldown_seconds` after a withdrawal, no new
   notification is sent (the cooldown semantics are unchanged).
 
