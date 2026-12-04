@@ -150,3 +150,42 @@ class WaitingAlertScheduler:
         if state.repeats_sent < len(self._repeat_seconds):
             return now - state.first_seen >= self._repeat_seconds[state.repeats_sent]
         return now - state.last_alert >= self._repeat_seconds[-1]
+
+
+class WithdrawRetry:
+    """撤回通知的延後補撤排程（純類別，不碰 Textual、不碰時間以外的東西）。
+
+    ``terminal-notifier -remove`` 只清「已送達」的通知，而通知在機器忙碌時可能晚十幾秒才落進
+    通知中心，離開等你那一輪的撤回就撤了個空。所以離開等你後，再於 ``delays`` 秒後各補撤一次。
+
+    ``schedule(ids)`` 以當下時間為起點排入全部 delays（同 id 重新排入則從 0 起算）；``due()`` 回傳已到期的 id，
+    並把到期的 delay 用掉，全部用完的 id 即移除，不無界成長。
+    """
+
+    def __init__(
+        self,
+        delays: tuple[float, ...] = (20.0, 60.0),
+        now: Callable[[], float] = time.time,
+    ) -> None:
+        self._delays = delays
+        self._now = now
+        self._pending: dict[str, list[float]] = {}
+
+    def schedule(self, ids: list[str]) -> None:
+        start = self._now()
+        for sid in ids:
+            self._pending[sid] = [start + d for d in self._delays]
+
+    def due(self) -> list[str]:
+        now = self._now()
+        out: list[str] = []
+        for sid in list(self._pending):
+            times = self._pending[sid]
+            remaining = [t for t in times if t > now]
+            if len(remaining) != len(times):
+                out.append(sid)
+            if remaining:
+                self._pending[sid] = remaining
+            else:
+                del self._pending[sid]
+        return sorted(out)

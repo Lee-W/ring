@@ -187,7 +187,7 @@ brew install terminal-notifier
 
 **通知自動清除**（使用 terminal-notifier 時）：每個 session 在通知中心最多只留一則，同一個
 session 再次通知會取代前一則，不會疊加；session 回應後（離開等你）或結束時，hook 會自動撤回那一則。
-開著 TUI 時，Codex 核可等待與被看板判定離場的 session 也會由 TUI 補撤。osascript 與
+開著 TUI 時，Codex 核可等待與被看板判定離場的 session 也會由 TUI 補撤；因為通知可能晚十幾秒才送達，撤回會在離開等你後的 20 秒與 60 秒再各補做一次（補撤時 session 若又轉回等你就不撤）。osascript 與
 notify-send 後端不支援分組與撤回，通知會照舊堆積。已知限制：
 
 - 合流彙總通知（`ring:summary`）不會自動撤回，只會被下一則彙總取代。

@@ -196,7 +196,7 @@ are also pluggable via the `Notifier` extension point.
 **Automatic clean-up** (terminal-notifier backend): each session keeps at most one notification in
 Notification Center, and a new one for the same session replaces the previous one instead of stacking.
 When the session is answered (leaves waiting) or ends, the hook withdraws that notification. While a
-TUI is open, it also withdraws for Codex approval waits and for sessions the board decides have left.
+TUI is open, it also withdraws for Codex approval waits and for sessions the board decides have left. Because a notification can arrive more than ten seconds late, the withdrawal is repeated 20 and 60 seconds after the session leaves waiting (skipped if the session is waiting again by then).
 The osascript and notify-send backends do not support grouping or withdrawal, so their notifications
 pile up as before. Known limitations:
 

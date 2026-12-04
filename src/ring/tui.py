@@ -49,7 +49,7 @@ from ring.labels import get_label, load_labels, set_label
 from ring.notify_queue import flush_if_due, format_remaining, peek_count, quiet_active, quiet_remaining
 from ring.registry import Session, Status, delete_session_state, hide_session, running_agent_pids
 from ring.terminal import show_terminal_column, terminal_labels
-from ring.watcher import WaitingAlertScheduler
+from ring.watcher import WaitingAlertScheduler, WithdrawRetry
 
 _ORDER = (Status.WAITING, Status.WORKING, Status.IDLE, Status.ENDED)
 
@@ -223,6 +223,7 @@ class RingApp(App[None]):
         self._alerts = WaitingAlertScheduler(
             cfg.notify_repeat_seconds, cfg.notify_repeat_max, cooldown_seconds=cfg.waiting_cooldown_seconds
         )
+        self._withdraw_retry = WithdrawRetry()
         self.title = "RiNG 🎤"
         # 記下自己的 controlling tty，供 _poll_focus_request activate 視窗用。
         self._own_tty: str = self._detect_own_tty()
@@ -339,22 +340,33 @@ class RingApp(App[None]):
         之後才寫入時不撤（見 ``row_waiting_since``）；row 停在 waiting 但寫入早於快照（等待中死掉、
         被看板判定離場，row 檔不會被改）照快照撤。
         Codex 核可等待在 row 裡記成 working（讀取側才升成 🔴），這一步擋不到它，維持依快照撤回。
+
+        ``-remove`` 只清「已送達」的通知，而通知在機器忙碌時可能晚十幾秒才送達，離開那一輪的撤回
+        會撤了個空。所以撤回後由 ``WithdrawRetry`` 排程在 20、60 秒後各補撤一次；補撤時 session 若又轉回
+        等你就不撤（新通知不能被誤撤）。
         """
         left = self._alerts.left_ids
-        if not left:
+        # 到期的補撤與本輪離開的合併處理；補撤時仍在等你的 session 會被下面的 has_left 濾掉，不會誤撤。
+        retry_due = self._withdraw_retry.due()
+        if not left and not retry_due:
             return
         try:
             from ring.sources import source_errors
 
             present = {s.session_id: s for s in self._sessions}
             errors = bool(source_errors())
-            ids = sorted(
-                sid
-                for sid in left
-                if (sid in present and present[sid].status is not Status.WAITING) or (sid not in present and not errors)
-            )
-            if ids:
-                await asyncio.to_thread(self._withdraw_unless_waiting_again, ids, self._snapshot_started_at)
+
+            def has_left(sid: str) -> bool:
+                return (sid in present and present[sid].status is not Status.WAITING) or (
+                    sid not in present and not errors
+                )
+
+            ids = sorted(sid for sid in left if has_left(sid))
+            retry_ids = sorted(sid for sid in retry_due if has_left(sid))
+            to_withdraw = sorted(set(ids) | set(retry_ids))
+            if to_withdraw:
+                await asyncio.to_thread(self._withdraw_unless_waiting_again, to_withdraw, self._snapshot_started_at)
+            self._withdraw_retry.schedule(ids)
         except Exception:
             pass
 

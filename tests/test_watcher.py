@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ring.registry import Session, Status
-from ring.watcher import WaitingAlertScheduler, WaitingWatcher
+from ring.watcher import WaitingAlertScheduler, WaitingWatcher, WithdrawRetry
 
 
 def _s(sid: str, status: Status) -> Session:
@@ -283,3 +283,39 @@ class TestLeftIds:
         sch.feed([_s("a", Status.WAITING)])
         sch.feed([])
         assert sch.left_ids == frozenset({"a"})
+
+
+class TestWithdrawRetry:
+    def test_fires_at_each_delay_then_stops(self) -> None:
+        t = [0.0]
+        retry = WithdrawRetry((20.0, 60.0), now=lambda: t[0])
+        retry.schedule(["a"])
+        for at, expected in [(19.0, []), (20.0, ["a"]), (59.0, []), (60.0, ["a"]), (1000.0, [])]:
+            t[0] = at
+            assert retry.due() == expected, at
+
+    def test_reschedule_restarts_from_zero_without_duplicates(self) -> None:
+        t = [0.0]
+        retry = WithdrawRetry((20.0, 60.0), now=lambda: t[0])
+        retry.schedule(["a"])
+        t[0] = 15.0
+        retry.schedule(["a"])
+        t[0] = 20.0
+        assert retry.due() == []
+        t[0] = 35.0
+        assert retry.due() == ["a"]
+
+    def test_late_call_returns_id_once(self) -> None:
+        t = [0.0]
+        retry = WithdrawRetry((20.0, 60.0), now=lambda: t[0])
+        retry.schedule(["a"])
+        t[0] = 1000.0
+        assert retry.due() == ["a"]
+        assert retry.due() == []
+
+    def test_schedule_empty_is_noop(self) -> None:
+        t = [0.0]
+        retry = WithdrawRetry(now=lambda: t[0])
+        retry.schedule([])
+        t[0] = 1000.0
+        assert retry.due() == []
