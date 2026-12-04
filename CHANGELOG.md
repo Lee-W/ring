@@ -1,3 +1,12 @@
+## 0.20.2 (2026-12-04)
+
+### Fix
+
+- TUI 撤回通知在送達延遲時補撤
+- 陳年且無法證實存活的 session 不再判成等你
+- 存活的 IDE extension session 不再被裸 SessionStart 規則判離場
+- 辨識 VS Code extension 啟動的無 TTY Claude 行程
+
 ## 0.20.1 (2026-12-03)
 
 ### Fix
