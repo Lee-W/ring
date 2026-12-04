@@ -27,10 +27,12 @@ from ring.registry import (
     _is_bare_session_start_row,
     _scan_status,
     _synthetic_sessions,
+    background_agent_session_ids,
     delete_session_state,
     hidden_session_ids,
     hide_session,
     running_claude_pids,
+    running_foreground_claude_pids,
     unhide_session,
 )
 from ring.tmux_scan import TmuxPane, _tmux_process_tree_targets
@@ -283,6 +285,75 @@ def test_is_claude_session_line_third_branch_requires_session_id() -> None:
     assert ps_parse._is_claude_session_line("grep", "grep -r claude .") is False
     assert ps_parse._is_claude_session_line("less", "less claude") is False
     assert ps_parse._is_claude_session_line("/Users/x/.l", "/opt/homebrew/bin/claude --session-id abc") is True
+
+
+_EXT_BIN = "/Users/weilee/.vscode/extensions/anthropic.claude-code-2.1.312-darwin-arm64/resources/native-binary/claude"
+_EXT_ARGS = f"{_EXT_BIN} --output-format stream-json --verbose --resume=abc-123"
+
+
+def test_is_claude_session_line_recognizes_ide_extension_native_binary() -> None:
+    """#38：extension 啟動的 claude，comm 被截成 16 字元也要辨識（無 TTY 不是辨識條件）。"""
+    assert ps_parse._is_claude_session_line("/Users/weilee/.v", _EXT_ARGS) is True  # 截斷 comm
+    assert ps_parse._is_claude_session_line(_EXT_BIN, _EXT_ARGS) is True  # 完整 comm
+    cursor = _EXT_ARGS.replace(".vscode", ".cursor")
+    assert ps_parse._is_claude_session_line("/Users/weilee/.c", cursor) is True
+    insiders = _EXT_ARGS.replace(".vscode", ".vscode-insiders")
+    assert ps_parse._is_claude_session_line("/Users/weilee/.v", insiders) is True
+    eq = f"{_EXT_BIN} --output-format=stream-json --verbose"
+    assert ps_parse._is_claude_session_line("/Users/weilee/.v", eq) is True
+    fresh = f"{_EXT_BIN} --output-format stream-json --verbose"  # 新 session，無 --resume
+    assert ps_parse._is_claude_session_line("/Users/weilee/.v", fresh) is True
+
+
+def test_is_claude_session_line_rejects_ide_extension_lookalikes() -> None:
+    assert ps_parse._is_claude_session_line("grep", "grep native-binary/claude") is False
+    assert ps_parse._is_claude_session_line("/Users/weilee/.v", f"{_EXT_BIN} --version") is False
+    assert ps_parse._is_claude_session_line("/bin/zsh", f"/bin/zsh -c {_EXT_ARGS}") is False
+    no_layer = "/opt/x/resources/native-binary/claude --output-format stream-json"
+    assert ps_parse._is_claude_session_line("/opt/x/resourc", no_layer) is False
+    later = f"Code Helper (Plugin) --foo {_EXT_ARGS}"
+    assert ps_parse._is_claude_session_line("Code Helper (Plu", later) is False
+    assert ps_parse._is_ide_extension_claude_args("") is False
+
+
+def test_running_pids_recognize_ide_extension_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#38：假 ps 驗 pid 清單、foreground、agent pid 清單都含無 TTY 的 extension 行程。"""
+
+    class Result:
+        returncode = 0
+        stdout = "\n".join(
+            [
+                "  PID TTY      COMM ARGS",
+                f" 501 ??       /Users/weilee/.v {_EXT_ARGS}",
+                " 600 ttys002 claude claude --plugin-dir /work/app",
+                " 700 ??       /Users/me/.l /Users/me/.local/bin/claude daemon run --origin transient",
+            ]
+        )
+
+    _reset_claude_ps_caches(monkeypatch)
+    monkeypatch.setattr("ring.registry.subprocess.run", lambda *args, **kwargs: Result())
+    monkeypatch.setattr("ring.registry.running_codex_pids", lambda: [])
+    monkeypatch.setattr("ring.sources.local_llm.running_pids", lambda: [])
+
+    assert running_claude_pids() == [501, 600]
+    assert 501 in (running_foreground_claude_pids() or [])
+    assert background_agent_session_ids() == set()
+    assert 501 in registry.running_agent_pids()
+
+
+def test_hook_sessions_ide_extension_row_alive_by_pid(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """#38：agent_pid 指向 extension 行程的 hook row 不是 ENDED；不在清單的 pid 仍是 ENDED。"""
+    registry_dir = tmp_path / "sessions"
+    now = time.time()
+    _write_hook_session(registry_dir, "ext", "/work/app", "", last_active=now, last_event="PreToolUse", agent_pid=501)
+    _write_hook_session(registry_dir, "gone", "/work/app", "", last_active=now, last_event="PreToolUse", agent_pid=777)
+    monkeypatch.setattr(registry, "RING_REGISTRY", registry_dir)
+    monkeypatch.setattr(registry, "background_agent_session_ids", set)
+
+    by_id = {s.session_id: s for s in _hook_sessions(pids_by_provider={"claude-code": [501, 600]})}
+
+    assert by_id["ext"].status is not Status.ENDED
+    assert by_id["gone"].status is Status.ENDED
 
 
 def test_arg_session_id_parses_token_after_flag() -> None:

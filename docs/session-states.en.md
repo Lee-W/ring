@@ -46,4 +46,4 @@ stateDiagram-v2
 
 ## Zero-Config Mode
 
-Without hooks, RiNG can only infer `WORKING`, `IDLE`, and `ENDED` from local records, processes, and idle time. The zero-config scan never guesses `WAITING`; precise waiting comes from hook payloads, trailing-question detection on Stop, or the delayed Codex permission rule.
+Without hooks, RiNG can only infer `WORKING`, `IDLE`, and `ENDED` from local records, processes, and idle time. The zero-config scan never guesses `WAITING`; precise waiting comes from hook payloads, trailing-question detection on Stop, or the delayed Codex permission rule. Claude Code sessions launched by an IDE extension (VS Code, Cursor, and similar) have no terminal, but are still recognized as present while their process is alive.

@@ -46,4 +46,4 @@ stateDiagram-v2
 
 ## 零設定模式
 
-沒有 hooks 時，RiNG 只能依本機紀錄、process 與閒置時間推算 `WORKING`、`IDLE`、`ENDED`。零設定掃描不會自行猜測 `WAITING`；精準等待狀態來自 hook payload、Stop 結尾提問偵測，或 Codex 裸權限事件的延遲判定。
+沒有 hooks 時，RiNG 只能依本機紀錄、process 與閒置時間推算 `WORKING`、`IDLE`、`ENDED`。零設定掃描不會自行猜測 `WAITING`；精準等待狀態來自 hook payload、Stop 結尾提問偵測，或 Codex 裸權限事件的延遲判定。由 VS Code／Cursor 等 IDE extension 啟動、沒有終端的 Claude Code session，只要行程還活著，同樣會被辨識為在場。

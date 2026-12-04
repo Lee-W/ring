@@ -35,6 +35,30 @@ def _is_shell_comm(comm: str) -> bool:
     return base in _SHELL_COMM_BASENAMES
 
 
+def _is_ide_extension_claude_args(args: str) -> bool:
+    """args 的 argv[0] 是否為 IDE extension（VS Code／Cursor 等）啟動的 Claude 二進位（#38）。
+
+    macOS ``ps -Ao pid,tty,comm,args`` 在 comm 不是最後一欄時會把它截成 16 字元，extension 的
+    ``.../extensions/anthropic.claude-code-<ver>-<plat>/resources/native-binary/claude`` 因此被
+    截成 ``/Users/weilee/.v`` 之類，basename 不是 ``claude``；args 也沒有既有的路徑標記與
+    ``--session-id``，整行會在 ``_is_claude_session_line`` 被丟掉。所以要直接看 args 的 argv[0]。
+
+    判定（全部成立）：argv[0] basename 為 ``claude``、父目錄為 ``native-binary``、路徑中有一層
+    目錄以 ``anthropic.claude-code-`` 開頭（涵蓋 .vscode／.vscode-insiders／.cursor），且 args
+    帶 ``--output-format``（``--output-format X`` 或 ``--output-format=X``），擋掉同一顆 binary
+    的輔助行程。只看 argv[0]，不做子字串比對，``grep native-binary/claude`` 不會被誤收。
+    """
+    tokens = args.split()
+    if not tokens:
+        return False
+    binary = Path(tokens[0])
+    if binary.name != "claude" or binary.parent.name != "native-binary":
+        return False
+    if not any(part.startswith("anthropic.claude-code-") for part in binary.parts):
+        return False
+    return any(tok == "--output-format" or tok.startswith("--output-format=") for tok in tokens[1:])
+
+
 def _is_claude_session_line(comm: str, args: str) -> bool:
     """判定一行 ``ps`` 輸出是否為 claude session process（承載者或子行程皆算）。
 
@@ -55,6 +79,8 @@ def _is_claude_session_line(comm: str, args: str) -> bool:
         return True
     if _is_shell_comm(comm):
         return False
+    if _is_ide_extension_claude_args(args):
+        return True
     if any(marker in args for marker in _CLAUDE_PATH_MARKERS):
         return True
     tokens = args.split()
