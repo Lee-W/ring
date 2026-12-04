@@ -1337,6 +1337,97 @@ def test_hook_sessions_ends_bare_session_start_background_row(monkeypatch: pytes
     assert by_id["real"].status is Status.WAITING
 
 
+def _bare_ext_row(registry_dir: Path) -> None:
+    _write_hook_session(
+        registry_dir,
+        "ext",
+        "/work/app",
+        "",
+        last_active=time.time() - 600,
+        status="working",
+        last_event="SessionStart",
+        agent_pid=501,
+    )
+
+
+def _fake_ps(monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> None:
+    class Result:
+        returncode = 0
+        stdout = "\n".join(["  PID TTY      COMM ARGS", *lines])
+
+    _reset_claude_ps_caches(monkeypatch)
+    monkeypatch.setattr("ring.registry.subprocess.run", lambda *args, **kwargs: Result())
+
+
+def test_hook_sessions_keeps_bare_session_start_row_bound_to_live_ide_extension(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#38：extension session 開好 2 分鐘沒輸入，只要行程還活著就不被裸 SessionStart 規則判離場。"""
+    registry_dir = tmp_path / "sessions"
+    _bare_ext_row(registry_dir)
+    monkeypatch.setattr(registry, "RING_REGISTRY", registry_dir)
+    monkeypatch.setattr(registry, "background_agent_session_ids", set)
+    _fake_ps(monkeypatch, [f" 501 ??       /Users/weilee/.v {_EXT_ARGS}"])
+
+    sessions = _hook_sessions(pids_by_provider={"claude-code": [501]})
+
+    assert sessions[0].status is not Status.ENDED
+
+
+def test_hook_sessions_still_ends_bare_row_bound_to_non_extension_pid(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """背景承載者（--bg-pty-host）即使 pid 活著，裸 SessionStart row 仍判離場。"""
+    registry_dir = tmp_path / "sessions"
+    _bare_ext_row(registry_dir)
+    monkeypatch.setattr(registry, "RING_REGISTRY", registry_dir)
+    monkeypatch.setattr(registry, "background_agent_session_ids", set)
+    _fake_ps(
+        monkeypatch,
+        [" 501 ??       claude claude --bg-pty-host /tmp/s.sock 72 35 -- /x/claude --session-id x"],
+    )
+
+    sessions = _hook_sessions(pids_by_provider={"claude-code": [501]})
+
+    assert sessions[0].status is Status.ENDED
+
+
+@pytest.mark.parametrize(
+    "extra_args",
+    [
+        "--bg-pty-host /tmp/s.sock 72 35 -- --session-id x",  # 承載者
+        "--bg-spare",
+        "daemon run --origin transient",
+    ],
+)
+def test_hook_sessions_ends_bare_row_bound_to_background_extension_binary(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, extra_args: str
+) -> None:
+    """argv[0] 是 extension native-binary、但帶背景 flag／daemon 的行程，排除條件要生效，row 仍判離場。"""
+    registry_dir = tmp_path / "sessions"
+    _bare_ext_row(registry_dir)
+    monkeypatch.setattr(registry, "RING_REGISTRY", registry_dir)
+    monkeypatch.setattr(registry, "background_agent_session_ids", set)
+    _fake_ps(monkeypatch, [f" 501 ??       /Users/weilee/.v {_EXT_BIN} {extra_args} --output-format stream-json"])
+
+    sessions = _hook_sessions(pids_by_provider={"claude-code": [501]})
+
+    assert sessions[0].status is Status.ENDED
+
+
+def test_hook_sessions_ends_bare_row_when_ps_unknown(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """ps 掃描失敗（未知）→ 不豁免，沿用原規則判離場。"""
+    registry_dir = tmp_path / "sessions"
+    _bare_ext_row(registry_dir)
+    monkeypatch.setattr(registry, "RING_REGISTRY", registry_dir)
+    monkeypatch.setattr(registry, "background_agent_session_ids", set)
+    monkeypatch.setattr(registry, "_ide_extension_claude_pids", lambda: None)
+
+    sessions = _hook_sessions(pids_by_provider={"claude-code": [501]})
+
+    assert sessions[0].status is Status.ENDED
+
+
 def test_hook_sessions_keeps_fresh_bare_session_start_row(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """剛送出 SessionStart 的背景 job 仍在寬限期內 → 保留，別讓正要開工的列閃一下才出現。"""
     registry_dir = tmp_path / "sessions"
