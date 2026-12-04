@@ -36,7 +36,7 @@ stateDiagram-v2
 - **`Stop` → `IDLE` 或 `WAITING`**：正規化的預設結果是 `IDLE`；如果 `detect_stop_questions` 開啟，而且最後一則 assistant 純文字訊息的結尾被辨識為提問，hook handler 會把它升成 `WAITING`，`waiting_kind` 設為 `question`。
 - **裸 `PermissionRequest` → `WORKING`**：事件只代表 provider 正在進行權限判定，許多呼叫會被 policy 自動放行，因此不能立即當成「需要你」。若 payload 明確要求互動，仍直接成為 `WAITING`。
 - **Claude Code 權限等待 → `WAITING`**：真的停下來等待時，後續 `permission_prompt` notification 會把 session 標成 `WAITING`；先前裸權限事件裡的具體指令摘要會沿用成等待內容。
-- **Codex 權限等待 → 延遲升成 `WAITING`**：Codex 沒有後續 notification。若最後事件仍是裸 `PermissionRequest`，且 hook 靜默時間超過 `codex_permission_wait_seconds`，讀取側會把該 hook row 升成 `WAITING`；任何後續事件都會清掉這項判定。
+- **Codex 權限等待 → 延遲升成 `WAITING`**：Codex 沒有後續 notification。若最後事件仍是裸 `PermissionRequest`，且 hook 靜默時間超過 `codex_permission_wait_seconds`，讀取側會把該 hook row 升成 `WAITING`；任何後續事件都會清掉這項判定。若 row 已超過 `active_window_seconds`、且這輪無法以 PID 或同目錄行程證實 session 還活著（例如行程掃描失敗），則不升 `WAITING`，改判 `ENDED`。這項上限對任何 provider 的 `WAITING` row 都適用，不限於 Codex。
 - **`PreToolUse` → `WAITING` 或 `WORKING`**：`AskUserQuestion`，或 payload 帶有非空的 `questions`、`options`、`choices` 時是 `WAITING`；其餘工具開始執行時是 `WORKING`。
 - **`PostToolUse` → `WORKING`**：工具已經執行，代表先前的互動已處理，並清掉殘留的等待狀態。
 - **`Notification` → `WAITING` 或 `IDLE`**：`permission_prompt`、`elicitation_dialog` 或其他需要動作的 payload 是 `WAITING`；一般通知是 `IDLE`。但一般通知只會把 `WORKING` 收成 `IDLE`，**不會**把既有的 `WAITING` 降回 `IDLE`——Claude Code 在輸入區閒置滿 60 秒送的 `idle_prompt` 正好證明它還在等你，不是你已經回應了。清掉 `WAITING` 只認 `UserPromptSubmit` / `PreToolUse` / `PostToolUse` / 下一輪 `Stop`。

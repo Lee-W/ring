@@ -44,6 +44,7 @@ from ring.transcript import (
     _tail_records,
     _tool_summary,
 )
+from ring.watcher import WaitingAlertScheduler
 
 
 def test_status_rank_ordering() -> None:
@@ -1021,11 +1022,13 @@ def _write_hook_session(
     cwd: str,
     tty: str,
     provider: str = "claude-code",
-    last_active: float = 123.0,
+    last_active: float | None = None,
     status: str = "waiting",
     last_event: str = "",
     agent_pid: int | None = None,
 ) -> None:
+    if last_active is None:
+        last_active = time.time() - 60  # 近期值：陳年且無存活證據的 WAITING row 會被判離場
     registry_dir.mkdir(parents=True, exist_ok=True)
     row: dict[str, Any] = {
         "session_id": sid,
@@ -1293,14 +1296,15 @@ def test_hook_sessions_mixed_formats_preserve_unclaimed_processes(
     expected: dict[str, Status],
 ) -> None:
     registry_dir = tmp_path / "sessions"
-    _write_hook_session(registry_dir, "old", "/work/app", "/dev/ttys001", last_active=100)
+    now = time.time()
+    _write_hook_session(registry_dir, "old", "/work/app", "/dev/ttys001", last_active=now - 200)
     _write_hook_session(
         registry_dir,
         "new",
         "/work/app",
         "/dev/ttys002",
         agent_pid=222,
-        last_active=200,
+        last_active=now - 100,
         status="working",
     )
     monkeypatch.setattr(registry, "RING_REGISTRY", registry_dir)
@@ -2186,3 +2190,119 @@ def test_unhide_session_still_locks_and_migrates_legacy_list(monkeypatch: pytest
     migrated = json.loads(path.read_text(encoding="utf-8"))
     assert isinstance(migrated, dict)
     assert set(migrated) == {"s2"}
+
+
+# --- 陳年且無存活證據的 WAITING row 不得維持等你 ----------------------------------------------
+
+
+def _stale_gate_setup(monkeypatch: pytest.MonkeyPatch, registry_dir: Path) -> None:
+    monkeypatch.setattr("ring.registry.RING_REGISTRY", registry_dir)
+    monkeypatch.setattr("ring.registry.ACTIVE_WINDOW_SECONDS", 3600)
+    monkeypatch.setattr("ring.registry.CODEX_PERMISSION_WAIT_SECONDS", 10)
+    monkeypatch.setattr(registry, "background_agent_session_ids", set)
+
+
+@pytest.mark.parametrize(
+    ("age", "expected"),
+    [(7200.0, Status.ENDED), (30.0, Status.WAITING)],
+    ids=["stale", "fresh"],
+)
+def test_hook_sessions_codex_permission_row_with_unknown_scan_respects_active_window(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, age: float, expected: Status
+) -> None:
+    """codex 掃描回 None（未知）：陳年 PermissionRequest row 不得升 🔴；新鮮的仍保護（掃描瞬斷不讓等待消失）。"""
+    _stale_gate_setup(monkeypatch, tmp_path)
+    _write_codex_permission_row(tmp_path, age_seconds=age)
+
+    sessions = _hook_sessions(procs_by_provider={"codex": None})
+
+    assert sessions[0].status is expected
+    if expected is Status.WAITING:
+        assert sessions[0].waiting_kind == "permission"
+
+
+@pytest.mark.parametrize(
+    ("age", "expected"),
+    [(7200.0, Status.ENDED), (30.0, Status.WAITING)],
+    ids=["stale", "fresh"],
+)
+def test_hook_sessions_claude_waiting_row_with_unknown_scan_respects_active_window(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, age: float, expected: Status
+) -> None:
+    _stale_gate_setup(monkeypatch, tmp_path)
+    _write_hook_session(tmp_path, "c1", "/work/app", "/dev/ttys001", last_active=time.time() - age, status="waiting")
+
+    sessions = _hook_sessions(procs_by_provider={"claude-code": None})
+
+    assert sessions[0].status is expected
+
+
+@pytest.mark.parametrize(
+    ("age", "expected"),
+    [(7200.0, Status.ENDED), (30.0, Status.WAITING)],
+    ids=["stale", "fresh"],
+)
+def test_hook_sessions_ancestor_dir_only_evidence_respects_active_window(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, age: float, expected: Status
+) -> None:
+    """只靠祖先目錄有活行程撐活的 row：陳年的不算存活證據。"""
+    project = tmp_path / "work" / "app"
+    sub = project / "sub"
+    sub.mkdir(parents=True)
+    registry_dir = tmp_path / "sessions"
+    _stale_gate_setup(monkeypatch, registry_dir)
+    _write_hook_session(registry_dir, "c1", str(sub), "/dev/ttys001", last_active=time.time() - age, status="waiting")
+
+    sessions = _hook_sessions([(str(project), "/dev/ttys001")])
+
+    assert sessions[0].status is expected
+
+
+def test_hook_sessions_stale_row_with_live_agent_pid_stays_waiting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """有正向存活證據（agent_pid 在 live pid 清單）的陳年 row 不受影響，即使 cwd 掃描未知。"""
+    _stale_gate_setup(monkeypatch, tmp_path)
+    _write_codex_permission_row(tmp_path, age_seconds=7200.0)
+    path = tmp_path / "codex:thread-1.json"
+    data = json.loads(path.read_text())
+    data["agent_pid"] = 4242
+    path.write_text(json.dumps(data))
+
+    sessions = _hook_sessions(procs_by_provider={"codex": None}, pids_by_provider={"codex": [4242]})
+
+    assert sessions[0].status is Status.WAITING
+
+
+def test_hook_sessions_stale_lone_row_with_one_live_proc_stays_waiting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """掃描正常、同 cwd 恰有一個 live proc 的單筆陳年 row：同 cwd 計數算正向證據，行為不變。"""
+    _stale_gate_setup(monkeypatch, tmp_path)
+    _write_codex_permission_row(tmp_path, age_seconds=7200.0)
+
+    sessions = _hook_sessions(procs_by_provider={"codex": [("/work/app", "")]})
+
+    assert sessions[0].status is Status.WAITING
+
+
+def test_hook_sessions_stale_gate_boundary_is_strictly_greater(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """age 恰等於門檻時不改判（與其他處一樣用嚴格 >）。"""
+    _stale_gate_setup(monkeypatch, tmp_path)
+    now = 1_900_000_000.0
+    monkeypatch.setattr("ring.registry.time.time", lambda: now)
+    _write_hook_session(tmp_path, "c1", "/work/app", "/dev/ttys001", last_active=now - 3600, status="waiting")
+
+    sessions = _hook_sessions(procs_by_provider={"claude-code": None})
+
+    assert sessions[0].status is Status.WAITING
+
+
+def test_stale_row_with_unknown_scan_does_not_renotify(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """症狀重現：掃描正常一輪、再掃描失敗一輪，陳年 row 不得被 scheduler 當成新轉入等你。"""
+    _stale_gate_setup(monkeypatch, tmp_path)
+    _write_codex_permission_row(tmp_path, age_seconds=7200.0)
+    scheduler = WaitingAlertScheduler(cooldown_seconds=180)
+
+    assert scheduler.feed(_hook_sessions(procs_by_provider={"codex": []})) == []
+    assert scheduler.feed(_hook_sessions(procs_by_provider={"codex": None})) == []

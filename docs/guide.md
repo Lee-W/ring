@@ -193,7 +193,7 @@ notify-send 後端不支援分組與撤回，通知會照舊堆積。已知限�
 - 合流彙總通知（`ring:summary`）不會自動撤回，只會被下一則彙總取代。
 - Codex 核可等待的通知要開著 TUI 才會撤回。
 - 背景 job 換 session id 後，舊 id 的通知不會撤回。
-- 等待超過 `active_window_seconds`（預設 6 小時）被 TUI 視為離開時，通知會被撤回。
+- 等待超過 `active_window_seconds`（預設 6 小時），且這輪無法以 PID 或同目錄行程證實 session 還在時，視為離開並撤回通知；也不會再為這種陳年 session 補發通知。
 - 撤回後若 session 在 `waiting_cooldown_seconds` 內又轉回等你，不會補發通知（維持冷卻語意）。
 
 #### 推到手機（ntfy / webhook）
