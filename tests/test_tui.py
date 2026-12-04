@@ -2,6 +2,7 @@ import asyncio
 import threading
 import time
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -11,6 +12,7 @@ import ring.permission as permission
 import ring.tui as tui
 from ring.config import Config
 from ring.registry import Session, Status
+from ring.watcher import WithdrawRetry
 
 
 @pytest.fixture(autouse=True)
@@ -1605,4 +1607,74 @@ async def test_snapshot_working_and_row_working_withdraws(monkeypatch: pytest.Mo
         errors={},
         row_status="working",
     )
+    assert calls == [["a"]]
+
+
+async def _retry_withdraw_calls(
+    monkeypatch: pytest.MonkeyPatch,
+    registry: Path,
+    rounds: list[tuple[list[Session], dict[str, str], float]],
+) -> list[list[str]]:
+    """第一輪 a 在等你；之後每輪 ``(快照, source errors, 假時鐘秒數)``，回傳撤回呼叫。不靠真實時間。"""
+    import ring.hook as hook
+
+    monkeypatch.setattr(hook, "RING_REGISTRY", registry)
+    monkeypatch.setattr(tui, "_snapshot_clock", lambda: _SNAP_AT)
+    _write_row(registry, "waiting", _SNAP_AT - 3600)
+    clock = [0.0]
+    state: dict[str, Any] = {"sessions": [Session("a", "/x/p", Status.WAITING, 0.0, "-", "hook")], "errors": {}}
+    monkeypatch.setattr(tui, "board", lambda show_all: state["sessions"])
+    monkeypatch.setattr(tui, "running_agent_pids", lambda: [1])
+    monkeypatch.setattr("ring.sources.source_errors", lambda: state["errors"])
+    calls: list[list[str]] = []
+    monkeypatch.setattr("ring.notify.withdraw_waiting", lambda ids: calls.append(list(ids)))
+    app = tui.RingApp(lang="en")
+    app._withdraw_retry = WithdrawRetry(now=lambda: clock[0])
+    async with app.run_test():
+        await app.workers.wait_for_complete()
+        for sessions, errors, at in rounds:
+            state["sessions"], state["errors"], clock[0] = sessions, errors, at
+            app._reload()
+            await app.workers.wait_for_complete()
+    return calls
+
+
+_WORKING_A = [Session("a", "/x/p", Status.WORKING, 0.0, "-", "hook")]
+
+
+@pytest.mark.asyncio
+async def test_withdraw_is_retried_after_delay(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """離開等你那輪撤一次；20 秒後仍不在等你 → 補撤同一個 id，60 秒再一次，之後不再撤。"""
+    calls = await _retry_withdraw_calls(
+        monkeypatch,
+        tmp_path,
+        [
+            (_WORKING_A, {}, 0.0),
+            (_WORKING_A, {}, 19.0),
+            (_WORKING_A, {}, 20.0),
+            (_WORKING_A, {}, 60.0),
+            (_WORKING_A, {}, 500.0),
+        ],
+    )
+    assert calls == [["a"], ["a"], ["a"]]
+
+
+@pytest.mark.asyncio
+async def test_withdraw_retry_skips_session_waiting_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """補撤到期時 session 又在等你 → 不撤（新通知不能被誤撤）；之後再離開是新的離開事件，照常撤。"""
+    waiting_a = [Session("a", "/x/p", Status.WAITING, 0.0, "-", "hook")]
+    calls = await _retry_withdraw_calls(
+        monkeypatch,
+        tmp_path,
+        [(_WORKING_A, {}, 0.0), (waiting_a, {}, 10.0), (waiting_a, {}, 25.0), (_WORKING_A, {}, 30.0)],
+    )
+    # 第 0 秒撤一次；第 25 秒補撤到期但 session 在等你 → 略過；第 30 秒再度離開 → 撤一次。
+    assert calls == [["a"], ["a"]]
+
+
+@pytest.mark.asyncio
+async def test_withdraw_retry_skipped_when_source_error_and_session_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = await _retry_withdraw_calls(monkeypatch, tmp_path, [(_WORKING_A, {}, 0.0), ([], {"claude": "boom"}, 20.0)])
     assert calls == [["a"]]
